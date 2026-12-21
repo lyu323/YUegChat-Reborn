@@ -18,18 +18,22 @@ import com.yuegchat.app.yec.YecScreenShare;
 
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import javax.crypto.spec.SecretKeySpec;
 
 /**
- * 2.0.9 · 屏幕共享会话页（共享方 / 观看方共用，接入全新 UI 架构）。
+ * 2.0.10 · 屏幕共享会话页（共享方 / 观看方共用，完整实时画面 + 全新 UI 架构）。
  *
- * 观看端黑屏的两个根因已修：
- *  · 采集服务不再由网络线程拉起（前台 Activity 直接 prepare）→ 不再 0 帧
- *  · 加密帧分片传输、观看端按帧号重组后 GCM 认证 → 不再被 64000 上限/IP 分片丢弃
- *
- * 页面实时显示 diagnosis()：服务/会话/帧/分片/语音/失败原因，不再"黑屏无提示"。
- * 位图 inBitmap 双缓冲复用，杜绝 recycled bitmap 绘制崩溃与内存堆积（闪退治理）。
+ * 2.0.9 的「5 秒左右闪退」根因就在本页：观看端每收到一帧（8fps）就
+ * `AppExecutors.main` post 一个 Runnable，里面拼 3 个长诊断字符串 +
+ * `status.setText` + `diag.setText` 触发整棵视图树 requestLayout →
+ * 主线程分配/布局风暴，几秒内 ANR/GC 回收。本版：
+ *  · 帧渲染**去抖**：AtomicBoolean 保证同一时刻最多一个 pending Runnable，
+ *    Runnable 只取最新帧（旧帧直接让出），不再 12fps 叠加主线程消息
+ *  · 诊断文本 **1 秒一次**且仅内容变化才 setText
+ *  · 位图**归还池**：只复用已不再显示的 free 位图，杜绝 inBitmap 覆写正在绘制的帧
+ *  · 画面区放大到屏幕 62% 高度 + 「全屏观看」，FIT_CENTER 完整不裁剪
  */
 public final class ScreenShareActivity extends Activity {
 
@@ -37,11 +41,35 @@ public final class ScreenShareActivity extends Activity {
     private String mode = "viewer", peer = "";
     private ImageView screen;
     private TextView status, diag;
-    private TextView muteBtn;
+    private LinearLayout frameCard, contentBox;
+    private TextView muteBtn, fullBtn;
+    private View headView;
     private DatagramSocket socket;
-    private final Object bitmapLock = new Object();
-    private Bitmap displayed, spare;
     private SecretKeySpec key;
+
+    /** 渲染去抖 */
+    private final AtomicBoolean renderPending = new AtomicBoolean(false);
+    private volatile Bitmap pendingBitmap = null;
+    private final Runnable renderTask = new Runnable() {
+        @Override public void run() {
+            Bitmap b = pendingBitmap;
+            pendingBitmap = null;
+            if (!isFinishing() && screen != null && b != null && !b.isRecycled()) {
+                Bitmap old = displayed;
+                screen.setImageBitmap(b);
+                displayed = b;
+                if (old != null && old != b && !old.isRecycled()) free = old;
+            }
+            renderPending.set(false);
+            if (pendingBitmap != null) scheduleRender();
+        }
+    };
+    private volatile Bitmap displayed = null, free = null;
+    private final Object bitmapLock = new Object();
+
+    private volatile String lastDiag = "", lastStatus = "";
+    private volatile boolean fullscreen = false;
+    private int cardHeightNormal = 0, cardHeightFull = 0;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -52,28 +80,31 @@ public final class ScreenShareActivity extends Activity {
 
         DesignSystem.Screen s = DesignSystem.screen(this, "屏幕共享",
                 "YEC 加密逐帧传输 · 可同时说话 · 不依赖摄像头与视频通话");
-        LinearLayout root = s.box;
-
+        contentBox = s.box;
+        headView = s.scroll.getChildAt(0) instanceof LinearLayout
+                ? ((LinearLayout) s.scroll.getChildAt(0)).getChildAt(0) : null;
         status = s.statusLine;
         status.setText("正在建立加密屏幕会话…");
 
-        // 画面容器：语义卡片 + FIT_CENTER，黑底即"尚无帧"，不做假图
-        LinearLayout frameCard = DesignSystem.card(this);
+        // 完整画面：默认占屏高 62%，全屏模式接近整屏；FIT_CENTER 保证不裁剪
+        int hpx = getResources().getDisplayMetrics().heightPixels;
+        cardHeightNormal = Math.max(UiKit.dp(this, 420), hpx * 62 / 100);
+        cardHeightFull = hpx * 88 / 100;
+        frameCard = DesignSystem.card(this);
         screen = new ImageView(this);
         screen.setBackgroundColor(DesignTokens.BG_BASE);
         screen.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, UiKit.dp(this, 420));
-        frameCard.addView(screen, lp);
+        frameCard.addView(screen, new LinearLayout.LayoutParams(-1, cardHeightNormal));
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-1, -2);
         cp.topMargin = UiKit.dp(this, DesignTokens.SPACE_3);
-        root.addView(frameCard, cp);
+        contentBox.addView(frameCard, cp);
 
         diag = new TextView(this);
         diag.setTextColor(DesignTokens.TEXT_TERTIARY);
         diag.setTextSize(DesignTokens.TEXT_LABEL);
         diag.setPadding(0, UiKit.dp(this, DesignTokens.SPACE_3), 0,
                 UiKit.dp(this, DesignTokens.SPACE_3));
-        root.addView(diag);
+        contentBox.addView(diag);
 
         muteBtn = DesignSystem.primaryButton(this, "静音 / 取消静音",
                 new View.OnClickListener() {
@@ -84,16 +115,24 @@ public final class ScreenShareActivity extends Activity {
         });
         LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-1, -2);
         mp.topMargin = UiKit.dp(this, DesignTokens.SPACE_2);
-        root.addView(muteBtn, mp);
+        contentBox.addView(muteBtn, mp);
 
-        root.addView(DesignSystem.primaryButton(this,
+        fullBtn = DesignSystem.primaryButton(this, "全屏观看",
+                new View.OnClickListener() {
+            @Override public void onClick(View v) { toggleFullscreen(); }
+        });
+        LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(-1, -2);
+        fp.topMargin = UiKit.dp(this, DesignTokens.SPACE_2);
+        contentBox.addView(fullBtn, fp);
+
+        contentBox.addView(DesignSystem.primaryButton(this,
                 "host".equals(mode) ? "停止共享" : "结束观看",
                 new View.OnClickListener() {
             @Override public void onClick(View v) {
                 YecScreenShare.stop(ScreenShareActivity.this, true);
                 UiKit.back(ScreenShareActivity.this);
             }
-        }), mp);
+        }), fp);
 
         if ("viewer".equals(mode)) {
             key = YecScreenShare.key(this, peer, YecScreenShare.activePubOrEmpty());
@@ -108,28 +147,64 @@ public final class ScreenShareActivity extends Activity {
             status.setText("正在共享本机屏幕 · 等待对方接收");
             startHostStatus();
         }
-        refreshDiag();
+        startDiagTick();
+        applyDiag();
     }
 
-    private void refreshDiag() {
-        if (diag != null) diag.setText(YecScreenShare.diagnosis()
-                + "\n" + ScreenShareAudio.status()
-                + "\n" + DesignSystem.status());
+    private void toggleFullscreen() {
+        fullscreen = !fullscreen;
+        if (headView != null) headView.setVisibility(fullscreen ? View.GONE : View.VISIBLE);
+        status.setVisibility(fullscreen ? View.GONE : View.VISIBLE);
+        diag.setVisibility(fullscreen ? View.GONE : View.VISIBLE);
+        muteBtn.setVisibility(fullscreen ? View.GONE : View.VISIBLE);
+        for (int i = 0; i < contentBox.getChildCount(); i++) {
+            View v = contentBox.getChildAt(i);
+            if (v != frameCard && v != fullBtn) v.setVisibility(fullscreen ? View.GONE : View.VISIBLE);
+        }
+        screen.setLayoutParams(new LinearLayout.LayoutParams(-1,
+                fullscreen ? cardHeightFull : cardHeightNormal));
+        fullBtn.setText(fullscreen ? "退出全屏" : "全屏观看");
     }
 
-    /** 共享方状态刷新：2 秒一次，只更新文本，不重建视图树 */
+    /** 2.0.10：诊断串只在内容变化时写 TextView，1s 一次，杜绝每帧布局风暴 */
+    private void startDiagTick() {
+        AppExecutors.mainDelayed(new Runnable() {
+            @Override public void run() {
+                if (isFinishing()) return;
+                applyDiag();
+                AppExecutors.mainDelayed(this, 1000L);
+            }
+        }, 1000L);
+    }
+
+    private void applyDiag() {
+        String d = YecScreenShare.diagnosis() + "\n" + ScreenShareAudio.status()
+                + "\n" + DesignSystem.status();
+        if (!d.equals(lastDiag)) { lastDiag = d; if (diag != null) diag.setText(d); }
+        if ("viewer".equals(mode)) {
+            String st = "正在观看 " + peer + " 的屏幕 · 已收 "
+                    + YecScreenShare.framesRecv() + " 帧 · 画面变化 "
+                    + YecScreenShare.changedFrames() + " 帧";
+            if (!st.equals(lastStatus)) { lastStatus = st; if (status != null) status.setText(st); }
+        }
+    }
+
     private void startHostStatus() {
         AppExecutors.mainDelayed(new Runnable() {
             @Override public void run() {
                 if (isFinishing() || !"host".equals(mode)) return;
                 if (!YecScreenShare.hosting()) { UiKit.back(ScreenShareActivity.this); return; }
-                if (status != null) status.setText("正在共享本机屏幕 · 已发送 "
-                        + YecScreenShare.framesSent() + " 帧 · 对端 "
-                        + (YecScreenShare.peerIp().isEmpty() ? "等待接收" : YecScreenShare.peerIp()));
-                refreshDiag();
+                String st = "正在共享本机屏幕 · 已发送 " + YecScreenShare.framesSent()
+                        + " 帧 / 画面变化 " + YecScreenShare.changedFrames() + " 帧 · 对端 "
+                        + (YecScreenShare.peerIp().isEmpty() ? "等待接收" : YecScreenShare.peerIp());
+                if (!st.equals(lastStatus)) { lastStatus = st; if (status != null) status.setText(st); }
                 AppExecutors.mainDelayed(this, 2000L);
             }
         }, 2000L);
+    }
+
+    private void scheduleRender() {
+        if (renderPending.compareAndSet(false, true)) AppExecutors.main(renderTask);
     }
 
     private void startViewer() {
@@ -150,17 +225,12 @@ public final class ScreenShareActivity extends Activity {
                             byte[] jpeg = YecScreenShare.onFragment(
                                     pkt.getData(), pkt.getLength(), key);
                             if (jpeg == null) continue;
-                            final Bitmap bmp = decode(jpeg);
+                            Bitmap bmp = decode(jpeg);
                             if (bmp == null) continue;
-                            AppExecutors.main(new Runnable() {
-                                @Override public void run() {
-                                    if (isFinishing() || screen == null) return;
-                                    screen.setImageBitmap(bmp);
-                                    status.setText("正在观看 " + peer + " 的屏幕 · 已收 "
-                                            + YecScreenShare.framesRecv() + " 帧");
-                                    refreshDiag();
-                                }
-                            });
+                            Bitmap drop = pendingBitmap;
+                            pendingBitmap = bmp;   // 只保留最新帧，旧帧直接让出给 free
+                            if (drop != null && drop != displayed && !drop.isRecycled()) free = drop;
+                            scheduleRender();
                         } catch (java.net.SocketTimeoutException ignored) {
                         } catch (Throwable t) {
                             if (running) try { AppLog.e("ScreenShareActivity.recv", t); }
@@ -177,25 +247,23 @@ public final class ScreenShareActivity extends Activity {
         });
     }
 
-    /** inBitmap 双缓冲复用 + 不用 inPurgeable，杜绝 recycled bitmap 绘制崩溃与内存堆积 */
+    /** 只复用已不再显示的 free 位图；inBitmap 绝不覆写正在绘制的帧 */
     private Bitmap decode(byte[] jpeg) {
         synchronized (bitmapLock) {
             try {
                 BitmapFactory.Options op = new BitmapFactory.Options();
                 op.inPreferredConfig = Bitmap.Config.ARGB_8888;
-                op.inPurgeable = false; op.inInputShareable = false;
                 op.inMutable = true;
-                if (spare != null && !spare.isRecycled()) op.inBitmap = spare;
+                Bitmap reuse = free;
+                if (reuse != null && !reuse.isRecycled()) op.inBitmap = reuse;
                 Bitmap b = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.length, op);
-                if (b != null) { spare = displayed; displayed = b; }
+                if (b != null) free = (b == reuse) ? null : reuse;
                 return b;
             } catch (Throwable t) {
                 try {
                     BitmapFactory.Options op2 = new BitmapFactory.Options();
                     op2.inPreferredConfig = Bitmap.Config.ARGB_8888;
-                    Bitmap b = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.length, op2);
-                    if (b != null) { spare = displayed; displayed = b; }
-                    return b;
+                    return BitmapFactory.decodeByteArray(jpeg, 0, jpeg.length, op2);
                 } catch (Throwable t2) { return null; }
             }
         }

@@ -30,7 +30,7 @@ import java.util.List;
  */
 public final class YuShield {
 
-    public static final String VERSION = "YUS/2.0.9";
+    public static final String VERSION = "YUS/2.0.10";
 
     private static final YuShield I = new YuShield();
     public static YuShield get() { return I; }
@@ -176,6 +176,22 @@ public final class YuShield {
                         + com.yuegchat.app.yec.YecRootProbe.comboThreshold(),
                         YuShieldPolicy.W_BACKEND,
                         com.yuegchat.app.yec.YecRootProbe.result().rooted));
+            } catch (Throwable ignored) {}
+            try {
+                // 2.0.10：局域网/蓝牙自动检测与自动运行状态
+                out.add(new YuShieldReport.Item("YEC 局域网蓝牙自动检测联动",
+                        com.yuegchat.app.yec.YecAutoDetect.get().status()
+                        + "\n" + com.yuegchat.app.yec.YecAutoDetect.get().snapshot()
+                        + "\n契约 " + com.yuegchat.app.yec.YecAutoDetect.selfTest(),
+                        YuShieldPolicy.W_BACKEND, false));
+            } catch (Throwable ignored) {}
+            try {
+                // 2.0.10：全新完整 UI 体系接入两系统
+                out.add(new YuShieldReport.Item("YEC 全新完整 UI 体系联动",
+                        com.yuegchat.app.design.UiV2.status()
+                        + "\n" + com.yuegchat.app.design.DesignSystem.status()
+                        + "\n契约 " + com.yuegchat.app.design.UiV2.selfTest(),
+                        YuShieldPolicy.W_BACKEND, false));
             } catch (Throwable ignored) {}
             try {
                 // 2.0.9：全新 UI 架构 / 设计系统与两系统联动

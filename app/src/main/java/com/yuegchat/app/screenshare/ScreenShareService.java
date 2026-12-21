@@ -15,6 +15,7 @@ import android.media.ImageReader;
 import android.media.projection.MediaProjection;
 import android.media.projection.MediaProjectionManager;
 import android.os.Build;
+import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.IBinder;
 import android.os.SystemClock;
@@ -32,15 +33,21 @@ import java.nio.ByteBuffer;
 import javax.crypto.spec.SecretKeySpec;
 
 /**
- * 2.0.9 · 屏幕采集前台服务（真屏幕共享，微信/QQ 式）。
+ * 2.0.10 · 屏幕采集前台服务（真·完整实时屏幕共享）。
  *
- * 与 2.0.7 的架构差别（0 帧根因）：
- *  · prepare() **由前台 Activity 在授权回调里立即调用**，startForeground 先就绪；
- *    不再等网络线程收到 ACCEPT 才 startForegroundService（后台启动限制会抛异常）
- *  · session() 在 ACCEPT 到达后用普通 startService 送入对端地址，此时服务已在前台，
- *    getMediaProjection 在 type=mediaProjection 的 FGS 内调用，Android 14+ 合法
- *  · 采集帧加密后**分片**发送，规避 MTU/IP 分片丢失
- *  · 复用 ByteArrayOutputStream / DatagramPacket / SecureRandom，8fps 下低分配（闪退治理）
+ * 2.0.9 修好了 0 帧与黑屏，但用户真机反馈「一直卡在发起共享那个界面，
+ * 另一台手机打开别的应用看不见」：帧数在涨、分片在涨，画面内容却不变。
+ * 这是 MediaProjection + VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR 在部分 ROM 上的
+ * **镜像冻结**——VirtualDisplay 输出停在授权时刻的快照，切应用不刷新。
+ * 另外 2.0.9 把 VirtualDisplay 也缩到 720p，某些 ROM 在非真实 display 尺寸上
+ * 只做一次性缩放快照，进一步放大该现象。
+ *
+ * 本版三层保障：
+ *  ① VirtualDisplay 用**真实屏幕尺寸**，由 ImageReader 的 surface 承担降采样，
+ *     保证「完整屏幕 + 完整比例」，不再在 VirtualDisplay 层缩放
+ *  ② 帧内容摘要：连续 STALE_LIMIT 帧完全相同 → 判定镜像冻结 → 自动重建 VirtualDisplay
+ *  ③ 看门狗：4 秒无新帧 → 重建（必要时重取 MediaProjection），覆盖 ROM 直接停投屏
+ *  重建全部在采集线程、有限次数、复用同一 reader/surface，不新建服务、不碰 UI 线程。
  */
 public final class ScreenShareService extends Service {
 
@@ -55,15 +62,20 @@ public final class ScreenShareService extends Service {
     private VirtualDisplay display;
     private ImageReader reader;
     private HandlerThread captureThread;
+    private Handler captureHandler;
     private DatagramSocket socket;
     private InetAddress target;
     private SecretKeySpec key;
-    private long frameSeq = 0, lastFrameAt = 0;
-    /** 复用对象：每帧不再新建大对象，避免 30~60s GC/LMK */
+    private long frameSeq = 0, lastFrameAt = 0, lastHash = 0;
+    private int staleFrames = 0, rebuilds = 0, noFrameTicks = 0;
+    private long watchdogLastSeq = 0;
+    private int realW = 0, realH = 0, realDpi = 0;
+    private final Object displayLock = new Object();
+    /** 复用对象：每帧不再新建大对象，避免 GC/LMK（2.0.9 成果保留） */
     private final ByteArrayOutputStream jpegOut = new ByteArrayOutputStream(64 * 1024);
     private DatagramPacket reusablePacket;
 
-    /** 2.0.9：授权结果回来时在前台 Activity 里调用，启动 FGS 但不采集 */
+    /** 授权结果回来时在前台 Activity 里调用，启动 FGS 但不采集 */
     public static void prepare(Context c) {
         if (c == null) return;
         try {
@@ -79,7 +91,7 @@ public final class ScreenShareService extends Service {
         }
     }
 
-    /** 2.0.9：ACCEPT 到达后送入对端地址，开始采集 + 伴随语音 */
+    /** ACCEPT 到达后送入对端地址，开始采集 + 伴随语音 */
     public static void session(Context c, String peerIp, String peerPub, String peer) {
         if (c == null) return;
         try {
@@ -88,7 +100,7 @@ public final class ScreenShareService extends Service {
             i.putExtra("ip", peerIp);
             i.putExtra("pub", peerPub);
             i.putExtra("peer", peer);
-            c.startService(i);   // 服务已在前台，不受后台启动限制
+            c.startService(i);
         } catch (Throwable t) {
             YecScreenShare.noteError("开启采集会话失败：" + t.getClass().getSimpleName());
             AppLog.e("ScreenShareService.session", t);
@@ -138,7 +150,7 @@ public final class ScreenShareService extends Service {
     @Override public int onStartCommand(Intent i, int flags, int startId) {
         String act = i == null ? "" : i.getAction();
         if (ACTION_STOP.equals(act)) { stopAll(); return START_NOT_STICKY; }
-        if (ACTION_PREPARE.equals(act)) return START_STICKY;   // 只就绪，等 session
+        if (ACTION_PREPARE.equals(act)) return START_STICKY;
         if (!ACTION_SESSION.equals(act)) return START_STICKY;
         if (running) return START_STICKY;
         try {
@@ -164,7 +176,6 @@ public final class ScreenShareService extends Service {
             beginCapture();
             running = true;
             YecScreenShare.noteService("采集中 · 对端 " + ip);
-            // 伴随语音：共享方也能说话（微信/QQ 式共享）
             ScreenShareAudio.start(getApplicationContext(), ip, key);
         } catch (Throwable t) {
             YecScreenShare.noteError("采集启动失败：" + t.getClass().getSimpleName()
@@ -176,34 +187,88 @@ public final class ScreenShareService extends Service {
     }
 
     private void beginCapture() {
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        int w = dm.widthPixels, h = dm.heightPixels;
+        if (w <= 0 || h <= 0) { w = 1080; h = 1920; }
+        realW = w; realH = h; realDpi = dm.densityDpi > 0 ? dm.densityDpi : 480;
+        float scale = Math.min(1f, (float) YecScreenShare.MAX_WIDTH / Math.max(w, h));
+        int cw = Math.max(320, Math.round(w * scale));
+        int ch = Math.max(240, Math.round(h * scale));
+        cw &= ~1; ch &= ~1;
+        reader = ImageReader.newInstance(cw, ch, PixelFormat.RGBA_8888, 3);
+        captureThread = new HandlerThread("yec-screen-capture");
+        captureThread.start();
+        captureHandler = new Handler(captureThread.getLooper());
+        reader.setOnImageAvailableListener(new ImageReader.OnImageAvailableListener() {
+            @Override public void onImageAvailable(ImageReader r) { onFrame(r); }
+        }, captureHandler);
+        running = true;
+        createProjection();
+        createDisplay();
+        startWatchdog();
+        try { AppLog.d("ScreenShareService 完整采集 " + realW + "x" + realH
+                + " → " + cw + "x" + ch + " · " + target); }
+        catch (Throwable ignored) {}
+    }
+
+    private void createProjection() {
         Intent data = YecScreenShare.hostData();
         if (data == null) throw new IllegalStateException("MediaProjection 授权结果缺失");
         MediaProjectionManager mpm = (MediaProjectionManager)
                 getSystemService(Context.MEDIA_PROJECTION_SERVICE);
         projection = mpm.getMediaProjection(YecScreenShare.hostResultCode(), data);
         if (projection == null) throw new IllegalStateException("MediaProjection 不可用");
+    }
 
-        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
-        int w = dm.widthPixels, h = dm.heightPixels;
-        if (w <= 0 || h <= 0) { w = 1080; h = 1920; }
-        float scale = Math.min(1f, (float) YecScreenShare.MAX_WIDTH / Math.max(w, h));
-        int cw = Math.max(320, Math.round(w * scale));
-        int ch = Math.max(240, Math.round(h * scale));
-        // 偶数尺寸：部分 ImageReader/JPEG 实现对奇数宽高不产帧
-        cw &= ~1; ch &= ~1;
-        reader = ImageReader.newInstance(cw, ch, PixelFormat.RGBA_8888, 3);
-        captureThread = new HandlerThread("yec-screen-capture");
-        captureThread.start();
-        reader.setOnImageAvailableListener(new ImageReader.OnImageAvailableListener() {
-            @Override public void onImageAvailable(ImageReader r) { onFrame(r); }
-        }, new android.os.Handler(captureThread.getLooper()));
-        running = true;   // 2.0.9：先置位，避免最初几帧被 onFrame 丢弃
-        display = projection.createVirtualDisplay("yec-screen", cw, ch, dm.densityDpi,
-                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-                reader.getSurface(), null, null);
-        if (display == null) throw new IllegalStateException("VirtualDisplay 创建失败");
-        try { AppLog.d("ScreenShareService 采集整屏 " + cw + "x" + ch + " → " + target); }
-        catch (Throwable ignored) {}
+    /** 2.0.10：VirtualDisplay 用真实屏幕尺寸，reader surface 承担降采样 → 完整屏幕 */
+    private void createDisplay() {
+        synchronized (displayLock) {
+            if (projection == null || reader == null) return;
+            try { if (display != null) display.release(); } catch (Throwable ignored) {}
+            display = projection.createVirtualDisplay("yec-screen",
+                    realW, realH, realDpi,
+                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                    reader.getSurface(), null, null);
+            if (display == null) throw new IllegalStateException("VirtualDisplay 创建失败");
+        }
+    }
+
+    /** 冻结/无帧重建：先只重建 display，仍不行则重取 projection；限次防风暴 */
+    private void rebuildDisplay(boolean reproject) {
+        if (!running || rebuilds > 12) return;
+        rebuilds++;
+        try {
+            if (reproject) {
+                try { if (projection != null) projection.stop(); } catch (Throwable ignored) {}
+                createProjection();
+            }
+            createDisplay();
+            staleFrames = 0; noFrameTicks = 0;
+            watchdogLastSeq = frameSeq;
+            YecScreenShare.noteStaleRebuild();
+            YecScreenShare.noteError("");   // 重建完成即清除诊断异常
+            try { AppLog.d("ScreenShareService 重建采集画面 #" + rebuilds
+                    + (reproject ? "（含重取 MediaProjection）" : "")); }
+            catch (Throwable ignored) {}
+        } catch (Throwable t) {
+            YecScreenShare.noteError("采集画面重建失败：" + t.getClass().getSimpleName());
+            try { AppLog.e("ScreenShareService.rebuild", t); } catch (Throwable ignored) {}
+        }
+    }
+
+    /** 看门狗跑在采集线程：2s 检查一次，4s 无新帧即重建，绝不新建线程 */
+    private void startWatchdog() {
+        if (captureHandler == null) return;
+        captureHandler.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (!running) return;
+                if (frameSeq == watchdogLastSeq) {
+                    noFrameTicks++;
+                    if (noFrameTicks >= 2) rebuildDisplay(noFrameTicks >= 4);
+                } else { noFrameTicks = 0; watchdogLastSeq = frameSeq; }
+                captureHandler.postDelayed(this, 2000L);
+            }
+        }, 2000L);
     }
 
     /** 采集线程：限帧 → RGBA 转位图 → JPEG → GCM → 分片 UDP。绝不碰主线程/UI */
@@ -230,12 +295,10 @@ public final class ScreenShareService extends Service {
                 scaled = Bitmap.createBitmap(bmp, 0, 0, image.getWidth(), image.getHeight());
             else scaled = bmp;
             jpegOut.reset();
-            // 2.0.9：质量自适应，优先保证单帧可分片、不撑爆缓冲
-            int q = 55;
-            scaled.compress(Bitmap.CompressFormat.JPEG, q, jpegOut);
+            scaled.compress(Bitmap.CompressFormat.JPEG, 62, jpegOut);
             if (jpegOut.size() > YecScreenShare.MAX_FRAME - 4096) {
                 jpegOut.reset();
-                scaled.compress(Bitmap.CompressFormat.JPEG, 35, jpegOut);
+                scaled.compress(Bitmap.CompressFormat.JPEG, 38, jpegOut);
             }
             if (jpegOut.size() > YecScreenShare.MAX_FRAME - 4096) return;
             byte[] jpeg = jpegOut.toByteArray();
@@ -251,6 +314,13 @@ public final class ScreenShareService extends Service {
             }
             YecScreenShare.noteFrags(frags.length);
             YecScreenShare.noteSent();
+            // 2.0.10：画面内容冻结检测（用户「切应用看不见」的核心修复）
+            long h = YecScreenShare.frameHash(jpeg);
+            if (h == lastHash) staleFrames++;
+            else { staleFrames = 0; YecScreenShare.noteChanged(); }
+            lastHash = h;
+            if (staleFrames >= YecScreenShare.STALE_LIMIT)
+                rebuildDisplay(staleFrames >= YecScreenShare.STALE_LIMIT * 2);
         } catch (Throwable t) {
             if (running) {
                 YecScreenShare.noteError("采集帧异常：" + t.getClass().getSimpleName());
@@ -271,13 +341,18 @@ public final class ScreenShareService extends Service {
     private void stopAll() {
         running = false;
         try { ScreenShareAudio.stop(); } catch (Throwable ignored) {}
-        try { if (display != null) display.release(); } catch (Throwable ignored) {}
+        synchronized (displayLock) {
+            try { if (display != null) display.release(); } catch (Throwable ignored) {}
+            display = null;
+        }
         try { if (reader != null) reader.close(); } catch (Throwable ignored) {}
         try { if (projection != null) projection.stop(); } catch (Throwable ignored) {}
         try { if (socket != null) socket.close(); } catch (Throwable ignored) {}
+        try { if (captureHandler != null) captureHandler.removeCallbacksAndMessages(null); }
+        catch (Throwable ignored) {}
         try { if (captureThread != null) captureThread.quitSafely(); } catch (Throwable ignored) {}
-        display = null; reader = null; projection = null; socket = null;
-        captureThread = null; reusablePacket = null;
+        reader = null; projection = null; socket = null;
+        captureThread = null; captureHandler = null; reusablePacket = null;
         try { stopForeground(true); } catch (Throwable ignored) {}
         try { stopSelf(); } catch (Throwable ignored) {}
     }

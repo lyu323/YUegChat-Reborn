@@ -289,3 +289,41 @@
 ### 版本演进补充
 **2.0.9**：微信式屏幕共享（前台启动 FGS/分片/伴随语音/诊断）、低分配轮询根治 30~60s 闪退、
 全新 UI 架构设计系统接入两系统。
+
+---
+
+## 附：2.0.10 增补（完整实时屏幕共享 / 自动检测 / 全新完整 UI）
+
+### 组件数 30 → 31
+新增 **第 31 组件 `YecAutoDetect`**（`yec-autodetect/2.0.10`，延后串行补装）：
+- 检测 Wi-Fi、本机全部 IPv4、蓝牙适配器/开关/`BLUETOOTH_CONNECT`/已配对数
+- 自动拉起 `LanHub`(47831)、`LocalNetworkServer`(47832/47833)、`BtHub`
+- 由 `YecStartupScheduler` 串行队列在门控放行后自动执行一次；复检幂等
+- 结论进 YEC status / 自检 / YU盾 报告「YEC 局域网蓝牙自动检测联动」
+
+### 屏幕共享子系统（`yec-screenshare/2.0.10`）
+| 项 | 2.0.9 | 2.0.10 |
+| --- | --- | --- |
+| VirtualDisplay | 720p 缩放尺寸（ROM 一次性快照） | **真实屏幕尺寸**，ImageReader surface 降采样 |
+| 画面冻结 | 无检测，帧涨画面不动 | `frameHash` 连续 24 帧相同 → 自动重建（含重取 MediaProjection），12 次上限 |
+| 无帧 | 无 | 采集线程 4s 看门狗重建 |
+| 帧率 / 画面 | 8fps / 420dp 容器 | **12fps** / 屏高 62% +「全屏观看」FIT_CENTER 完整不裁剪 |
+| 观看端 | 每帧 post 主线程 + 拼 3 个诊断串 | 渲染去抖 + 诊断 1s 降频 + 位图归还池（5s 闪退根治） |
+
+### 完整 UI 架构（第 8 层补充）
+`design/UiV2.java`（`yuegchat-ui-v2/2.0.10`）：
+主题模式（深色/浅色/跟随系统）+ **10 类组件**（topBar / bottomNav /
+conversationRow / chatBubble / inputBar / statusPill / sectionCard /
+emptyState / dialog / shell）。`DesignShowcaseActivity` 为可视化验收页；
+`HomeActivity`、`ChatActivity` 经 `UiV2.applyGlobal()` 全局接入。
+语义色始终由 `YecUiContract` 动作色与 `YuShieldPolicy.levelColor` 覆盖。
+
+### 数字口径更新
+- YU盾 报告项 **35**；自检页卡片 **126**；`Yec.selfTest` ok 项 **87**
+- 静态审计 **189 项**（33 组）；组件 **31**
+- 版本：`YEC/2.0.10` / `YUS/2.0.10` / `yec-lifecycle/2.0.10` /
+  `yec-screenshare/2.0.10` / `yec-autodetect/2.0.10` / `yuegchat-ui-v2/2.0.10`
+
+### 版本演进补充
+**2.0.10**：完整实时屏幕共享（真实尺寸 + 冻结重建 + 看门狗）、观看端渲染去抖根治
+5 秒闪退、局域网蓝牙自动检测组件、全新完整 UI 体系 UiV2 接入两系统。

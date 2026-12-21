@@ -30,7 +30,7 @@ public final class YecRuntime {
      * （装了 27 个却显示 "27/26组件"）。从此所有口径只认这一个常量，
      * 自检用 installedCount()==TOTAL_COMPONENTS，不再靠字符串 contains 猜数。
      */
-    public static final int TOTAL_COMPONENTS = 30;
+    public static final int TOTAL_COMPONENTS = 31;
 
     private final java.util.List<String> failed = new java.util.concurrent.CopyOnWriteArrayList<String>();
     /** 2.0.4：版本变更首启进程内延后执行的重组件（0~10s 主线程零重活） */
@@ -177,6 +177,13 @@ public final class YecRuntime {
                 + installed + "/" + TOTAL_COMPONENTS + " 组件 · ready=" + ready);
         } catch (Throwable ignored) {}
         // 2.0.4：生产轻量自检也纳入延后补装，首启进程 0~10s 零后台线程
+        // 2.0.10 第 31 组件：打开 App 自动检测局域网/蓝牙并自动拉起（串行队列，不制造风暴）
+        initDeferred("YecAutoDetect", new Runnable() { @Override public void run() {
+            YecAutoDetect.init(app);
+            if (!YecAutoDetect.selfTest())
+                guarded("YecRuntime.YecAutoDetect.contract",
+                        new IllegalStateException("自动检测契约异常"));
+        } });
         initDeferred("YecProductionCheck", new Runnable() { @Override public void run() {
             boolean ok = productionCheck();
             YecMetrics.get().productionResult(ok);

@@ -360,3 +360,40 @@ SelfCheckActivity / Yec.selfTest / yec_audit.py 只读以上状态做校验
 ### 边界补充
 分片不重传（丢片即丢帧，下一帧 8fps 补上，无 FEC/ARQ）；伴随语音无 AEC/NLMS 前处理；
 UI 架构为渐进接管（核心页面已切换，其余仍走 `UiKit` 但语义色已由令牌统一）。
+
+---
+
+## 附：2.0.10 逐项增补
+
+### 第 31 组件 `YecAutoDetect` ★★
+**是什么**：局域网/蓝牙通信自动检测与自动拉起（`yec-autodetect/2.0.10`）。
+**干什么**：门控放行后由串行队列自动执行一次，检测 Wi-Fi/IPv4/蓝牙开关与授权，
+按结果拉起 `LanHub`(47831)、`LocalNetworkServer`(47832/47833)、`BtHub`；
+`detect()` 可重复复检且幂等，`snapshot()` 输出结构化结论。
+**和谁配合**：`YecStartupScheduler`（串行）、`YecRuntime`（延后安装）、
+`YecMetrics`（留痕）、`YuShield`（报告项）、`SelfCheckActivity`/`DesignShowcaseActivity`（复检入口）。
+**为什么需要**：用户要求「打开 app 自动检测运行」，旧行为靠页面手动点。
+
+### 新增 2 类（design 包）逐项
+| 类 | 是什么 | 干什么用 | 核心度 |
+| --- | --- | --- | --- |
+| `UiV2` | 完整 UI 体系（`yuegchat-ui-v2/2.0.10`） | 主题三态 + 10 类语义组件 + `shell()` 页面外壳 + `applyGlobal()` 全局接入；色源由两系统覆盖 | ★★ |
+| `DesignShowcaseActivity` | 全新 UI 可视化验收页 | 用全套组件搭出完整界面，含主题切换、自动检测复检、进入架构自检 | ★ |
+
+### 屏幕共享 3 类升级要点
+- `YecScreenShare`：`MAX_FPS=12`、`STALE_LIMIT=24`、`frameHash()`、
+  `noteChanged()`/`noteStaleRebuild()`、诊断含「画面变化/冻结重建」
+- `ScreenShareService`：`createDisplay()` 真实屏幕尺寸、`rebuildDisplay(boolean)`、
+  `startWatchdog()`（2s 检查 4s 无帧）、`captureHandler` 复用采集线程；限 12 次重建
+- `ScreenShareActivity`：`AtomicBoolean renderPending` 去抖、`pendingBitmap` 最新帧、
+  `startDiagTick()` 1s 降频且文本变化才 setText、位图 `free` 归还池、
+  屏高 62% 画面区 + 全屏切换
+
+### 版本与数字
+`YEC/2.0.10`、`YUS/2.0.10`、`yec-lifecycle/2.0.10`、
+`yec-screenshare/2.0.10`、`yec-autodetect/2.0.10`、`yuegchat-ui-v2/2.0.10`；
+组件 31、YU盾 报告 35 项、自检页 126 卡片、YEC 自检 87 项、审计 189 项（33 组）。
+
+### 边界补充
+冻结重建为检测式自愈（ROM 停投屏后约 2s 内重建，期间可能短重复上一帧）；
+自动检测不申请新权限（缺 `BLUETOOTH_CONNECT` 只如实显示）；UI 架构渐进接管。

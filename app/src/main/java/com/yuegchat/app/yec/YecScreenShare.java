@@ -39,13 +39,16 @@ import javax.crypto.spec.SecretKeySpec;
  */
 public final class YecScreenShare {
 
-    public static final String SIGNATURE = "yec-screenshare/2.0.9";
+    public static final String SIGNATURE = "yec-screenshare/2.0.10";
     /** 控制信令前缀（TransportHub 识别为内部控制报文，不落消息库） */
     public static final String PREFIX = "YECSS:";
     public static final String S_START = "START", S_ACCEPT = "ACCEPT", S_STOP = "STOP";
     /** 屏幕帧 47838 / 伴随语音 47839；音频通话 47836、视频通话 47837 */
     public static final int SCREEN_PORT = 47838, VOICE_PORT = 47839;
-    public static final int MAX_WIDTH = 720, MAX_FPS = 8;
+    /** 2.0.10：720p 完整画面 + 12fps 实时（原 8fps 且 ROM 镜像冻结无检测） */
+    public static final int MAX_WIDTH = 720, MAX_FPS = 12;
+    /** 连续 N 帧画面摘要完全相同 → 判定 VirtualDisplay 镜像冻结并自动重建 */
+    public static final int STALE_LIMIT = 24;
     /** 分片：片头 24B + 载荷 ≤ 1100B，远低于以太网 MTU，绝不触发 IP 分片 */
     public static final int FRAG_PAYLOAD = 1100, FRAG_HEADER = 24;
     public static final int MAX_FRAME = 512000;
@@ -61,6 +64,8 @@ public final class YecScreenShare {
     private static volatile Intent hostData = null;
     private static volatile long framesSent = 0, framesRecv = 0, framesRejected = 0;
     private static volatile long fragsSent = 0, fragsRecv = 0, audioFrames = 0;
+    /** 2.0.10：画面实际变化帧数 / 冻结重建次数（用户「一直卡在这个界面」的可观测证据） */
+    private static volatile long changedFrames = 0, staleRebuilds = 0;
     private static volatile long lastRecvSeq = 0;
     private static volatile String lastError = "", serviceState = "未启动", audioState = "未启动";
     private static final boolean[] seen = new boolean[REORDER];
@@ -93,6 +98,22 @@ public final class YecScreenShare {
     public static void noteAudio(String s) { audioState = s == null ? "" : s; }
     public static void noteAudioFrame() { audioFrames++; }
     public static long audioFrames() { return audioFrames; }
+    public static long changedFrames() { return changedFrames; }
+    public static long staleRebuilds() { return staleRebuilds; }
+    public static void noteChanged() { changedFrames++; }
+    public static void noteStaleRebuild() {
+        staleRebuilds++;
+        noteError("检测到镜像冻结，已自动重建采集画面");
+    }
+    /** 轻量帧摘要：抽样取字节，避免全帧遍历拖慢 12fps 采集 */
+    public static long frameHash(byte[] jpeg) {
+        long h = 0x9E3779B97F4A7C15L;
+        int n = jpeg == null ? 0 : jpeg.length;
+        h = (h ^ n) * 0x100000001B3L;
+        for (int i = 0; i < n; i += Math.max(1, n / 64))
+            h = (h ^ jpeg[i]) * 0x100000001B3L;
+        return h;
+    }
 
     public static void send(Context c, String to, String type, String extra) {
         if (c == null || to == null || to.isEmpty()) return;
@@ -373,6 +394,7 @@ public final class YecScreenShare {
         return "服务 " + serviceState + " · 会话 " + (sessionReady ? "就绪" : "未就绪")
                 + " · 帧 发 " + framesSent + " / 收 " + framesRecv + " / 拒 " + framesRejected
                 + " · 分片 发 " + fragsSent + " / 收 " + fragsRecv
+                + " · 画面变化 " + changedFrames + " 帧 / 冻结重建 " + staleRebuilds
                 + " · 语音 " + audioState + " / " + audioFrames + " 帧"
                 + (lastError.isEmpty() ? "" : " · 诊断：" + lastError);
     }
@@ -388,7 +410,7 @@ public final class YecScreenShare {
     }
 
     public static boolean selfTest() {
-        return SIGNATURE.contains("2.0.9")
+        return SIGNATURE.contains("2.0.10")
                 && SCREEN_PORT != com.yuegchat.app.voip.VoipSignaling.AUDIO_PORT
                 && SCREEN_PORT != com.yuegchat.app.voip.VoipSignaling.VIDEO_PORT
                 && VOICE_PORT != SCREEN_PORT && FRAG_PAYLOAD > 0 && FRAG_PAYLOAD < 1400
@@ -396,6 +418,9 @@ public final class YecScreenShare {
                 && isSignal(PREFIX + S_START + "|a|b")
                 && !isSignal("YUEGVOIP1:INVITE")
                 && statusOf().contains("MediaProjection")
-                && statusOf().contains("伴随语音");
+                && statusOf().contains("伴随语音")
+                && MAX_FPS == 12 && STALE_LIMIT == 24
+                && frameHash(new byte[]{1,2,3}) != frameHash(new byte[]{1,2,4})
+                && diagnosis().contains("画面变化");
     }
 }

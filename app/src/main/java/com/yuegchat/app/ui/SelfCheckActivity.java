@@ -42,7 +42,7 @@ public class SelfCheckActivity extends BaseActivity {
         run();
         box.addView(UiKit.primaryButton(SelfCheckActivity.this, "复制自检报告", new View.OnClickListener() {
             @Override public void onClick(View v) {
-                StringBuilder sb = new StringBuilder("YUegChat 架构自检 · 2.0.9\n\n");
+                StringBuilder sb = new StringBuilder("YUegChat 架构自检 · 2.0.10\n\n");
                 for (String l : lines) sb.append(l).append('\n');
                 UiKit.copy(SelfCheckActivity.this, "自检报告", sb.toString());
             }
@@ -955,6 +955,46 @@ public class SelfCheckActivity extends BaseActivity {
                     "YEC 加密内核 + YU盾 环境防护 + Rust 原生核心 · "
                     + com.yuegchat.app.yec.YecRuntime.get().installDetail()
                     + " · 第 27 组件 VoipCallKey 通话密钥协商 · YU盾 报告含密钥与音频链路联动");
+        }});
+        safe("yec-2010-screenshare", new Runnable() { @Override public void run() {
+            check("2.0.10 完整实时屏幕共享（切应用可见）",
+                    com.yuegchat.app.yec.YecScreenShare.selfTest()
+                    && com.yuegchat.app.design.UiV2.selfTest(),
+                    "VirtualDisplay 真实屏幕尺寸 + 帧内容冻结检测自动重建 + 4s 无帧看门狗"
+                    + " · 12fps · 观看端渲染去抖/诊断降频/完整画面"
+                    + " · " + com.yuegchat.app.yec.YecScreenShare.diagnosis());
+        }});
+        safe("yec-2010-autodetect", new Runnable() { @Override public void run() {
+            check("2.0.10 局域网蓝牙自动检测（打开 App 自动运行）",
+                    com.yuegchat.app.yec.YecAutoDetect.selfTest()
+                    && com.yuegchat.app.yec.YecRuntime.get().installedCount()
+                            == com.yuegchat.app.yec.YecRuntime.TOTAL_COMPONENTS,
+                    com.yuegchat.app.yec.YecAutoDetect.get().status()
+                    + " · 由首启分期串行队列自动执行，不制造线程风暴");
+        }});
+        safe("yec-2010-ui", new Runnable() { @Override public void run() {
+            check("2.0.10 全新完整 UI 体系（两系统联动）",
+                    com.yuegchat.app.design.UiV2.selfTest()
+                    && com.yuegchat.app.design.DesignSystem.selfTest()
+                    && com.yuegchat.app.yec.YecUiContract.selfTest()
+                    && com.yuegchat.app.yushield.YuShield.selfTest(),
+                    com.yuegchat.app.design.UiV2.status()
+                    + " · 可打开全新 UI 展示页查看完整界面");
+            try {
+                android.widget.TextView entry = new android.widget.TextView(SelfCheckActivity.this);
+                entry.setText("› 打开全新 UI 展示页");
+                entry.setTextColor(com.yuegchat.app.design.DesignTokens.ACCENT);
+                entry.setTextSize(com.yuegchat.app.design.DesignTokens.TEXT_BODY);
+                entry.setPadding(0, UiKit.dp(SelfCheckActivity.this, 8), 0, 0);
+                entry.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        try { startActivity(new android.content.Intent(SelfCheckActivity.this,
+                                com.yuegchat.app.design.DesignShowcaseActivity.class)); }
+                        catch (Throwable ignored) {}
+                    }
+                });
+                box.addView(entry);
+            } catch (Throwable ignored) {}
         }});
         safe("yec-209-screenshare", new Runnable() { @Override public void run() {
             check("2.0.9 微信式屏幕共享（能看屏幕 + 能说话）",

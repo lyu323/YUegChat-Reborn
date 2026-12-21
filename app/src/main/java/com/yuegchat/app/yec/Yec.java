@@ -38,7 +38,7 @@ import com.yuegchat.app.core.RustCore;
  */
 public final class Yec {
 
-    public static final String VERSION = "YEC/2.0.9";
+    public static final String VERSION = "YEC/2.0.10";
 
     /** RFC 5869 HKDF-SHA256 与本工程 info 拼接的固定测试向量（与实现独立算出） */
     public static final String KAT_DERIVE =
@@ -602,6 +602,25 @@ public final class Yec {
                     && com.yuegchat.app.yec.YecDbGuard.ruleSignature()
                             .contains("dbguard/1.0.57-critical")
                     && com.yuegchat.app.yushield.YuShieldPolicy.W_BACKEND >= 0;
+        }});
+        ok(r, "2.0.10 完整实时屏幕共享（冻结重建/5秒闪退根治）", new Check() { @Override public boolean run() {
+            return YecScreenShare.selfTest() && YecScreenShare.MAX_FPS == 12
+                    && YecScreenShare.STALE_LIMIT == 24
+                    && com.yuegchat.app.screenshare.ScreenShareAudio.selfTest()
+                    && com.yuegchat.app.design.UiV2.selfTest()
+                    && com.yuegchat.app.design.DesignSystem.selfTest();
+        }});
+        ok(r, "2.0.10 局域网蓝牙自动检测与自动运行", new Check() { @Override public boolean run() {
+            return YecAutoDetect.selfTest()
+                    && YecStartupScheduler.get().serialAlive()
+                    && YecRuntime.get().installedCount() == YecRuntime.TOTAL_COMPONENTS
+                    && YecRuntime.TOTAL_COMPONENTS == 31;
+        }});
+        ok(r, "2.0.10 全新完整 UI 体系接入两系统", new Check() { @Override public boolean run() {
+            return com.yuegchat.app.design.UiV2.selfTest()
+                    && YecUiContract.selfTest()
+                    && com.yuegchat.app.yushield.YuShield.selfTest()
+                    && versionPairConsistent();
         }});
         ok(r, "2.0.9 微信式屏幕共享（分片/伴随语音/前台启动）", new Check() { @Override public boolean run() {
             return YecScreenShare.selfTest()
