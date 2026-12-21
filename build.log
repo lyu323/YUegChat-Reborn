@@ -36,8 +36,8 @@ Unable to strip the following libraries, packaging them as they are: libyuegchat
 > Task :app:generateReleaseAssets UP-TO-DATE
 > Task :app:mergeReleaseAssets
 > Task :app:compressReleaseAssets
-> Task :app:processReleaseJavaRes NO-SOURCE
 > Task :app:processReleaseManifestForPackage
+> Task :app:processReleaseJavaRes NO-SOURCE
 > Task :app:collectReleaseDependencies
 > Task :app:sdkReleaseDependencyData
 > Task :app:validateSigningRelease
@@ -62,5 +62,5 @@ Note: Recompile with -Xlint:unchecked for details.
 > Task :app:createReleaseApkListingFileRedirect
 > Task :app:assembleRelease
 
-BUILD SUCCESSFUL in 30s
+BUILD SUCCESSFUL in 33s
 36 actionable tasks: 36 executed
