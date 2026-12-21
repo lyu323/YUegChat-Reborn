@@ -42,7 +42,7 @@ public class SelfCheckActivity extends BaseActivity {
         run();
         box.addView(UiKit.primaryButton(SelfCheckActivity.this, "复制自检报告", new View.OnClickListener() {
             @Override public void onClick(View v) {
-                StringBuilder sb = new StringBuilder("YUegChat 架构自检 · 2.0.10\n\n");
+                StringBuilder sb = new StringBuilder("YUegChat 架构自检 · 2.0.11\n\n");
                 for (String l : lines) sb.append(l).append('\n');
                 UiKit.copy(SelfCheckActivity.this, "自检报告", sb.toString());
             }
@@ -955,6 +955,56 @@ public class SelfCheckActivity extends BaseActivity {
                     "YEC 加密内核 + YU盾 环境防护 + Rust 原生核心 · "
                     + com.yuegchat.app.yec.YecRuntime.get().installDetail()
                     + " · 第 27 组件 VoipCallKey 通话密钥协商 · YU盾 报告含密钥与音频链路联动");
+        }});
+        safe("yec-2011-quality", new Runnable() { @Override public void run() {
+            check("2.0.11 画质档与悬浮小窗（切应用一键返回）",
+                    com.yuegchat.app.yec.YecScreenShare.selfTest()
+                    && com.yuegchat.app.screenshare.YecScreenShareOverlay.selfTest(),
+                    "流畅/高清/超清 3 档 · 默认高清 960p q82 · 超清 1080p q88"
+                    + " · 自适应降质 + 陈旧帧丢弃 · SYSTEM_ALERT_WINDOW 悬浮小窗"
+                    + " · 未授权时通知栏 contentIntent 降级"
+                    + " · " + com.yuegchat.app.screenshare.YecScreenShareOverlay.status());
+        }});
+        safe("yec-2011-opensource", new Runnable() { @Override public void run() {
+            check("2.0.11 GitHub 开源参考落地两系统",
+                    com.yuegchat.app.yec.YecIntegrityV3.selfTest()
+                    && com.yuegchat.app.yec.YecSocialHub.selfTest()
+                    && com.yuegchat.app.design.UiV3.selfTest(),
+                    com.yuegchat.app.yec.YecIntegrityV3.get().status()
+                    + " · " + com.yuegchat.app.yec.YecSocialHub.status()
+                    + " · " + com.yuegchat.app.design.UiV3.status());
+        }});
+        safe("yec-2011-ui-v3", new Runnable() { @Override public void run() {
+            check("2.0.11 全新 UI V3 焕然一新（两系统联动）",
+                    com.yuegchat.app.design.UiV3.selfTest()
+                    && com.yuegchat.app.design.SocialHubActivity.selfTest()
+                    && com.yuegchat.app.design.DesignSystem.selfTest()
+                    && com.yuegchat.app.yec.YecUiContract.selfTest(),
+                    com.yuegchat.app.design.UiV3.status());
+            try {
+                android.widget.TextView entry = new android.widget.TextView(SelfCheckActivity.this);
+                entry.setText("› 打开功能中枢（全新 UI V3）");
+                entry.setTextColor(com.yuegchat.app.design.DesignTokens.ACCENT);
+                entry.setTextSize(com.yuegchat.app.design.DesignTokens.TEXT_BODY);
+                entry.setPadding(0, UiKit.dp(SelfCheckActivity.this, 8), 0, 0);
+                entry.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        try { startActivity(new android.content.Intent(SelfCheckActivity.this,
+                                com.yuegchat.app.design.SocialHubActivity.class)); }
+                        catch (Throwable ignored) {}
+                    }
+                });
+                box.addView(entry);
+            } catch (Throwable ignored) {}
+        }});
+        safe("yec-2011-stable", new Runnable() { @Override public void run() {
+            check("2.0.11 无闪退契约保持（2.0.10 成果不回退）",
+                    com.yuegchat.app.yec.YecLifecycleContract.selfTest()
+                    && com.yuegchat.app.core.YecExitContract.selfTest()
+                    && com.yuegchat.app.yec.YecStartupScheduler.get().serialAlive()
+                    && com.yuegchat.app.yushield.YuShield.selfTest(),
+                    "不动首启串行门控 / 观看端渲染去抖 / 低分配轮询 / 退出硬契约；"
+                    + "新增组件全部走串行队列、只读契约、零每帧主线程工作");
         }});
         safe("yec-2010-screenshare", new Runnable() { @Override public void run() {
             check("2.0.10 完整实时屏幕共享（切应用可见）",

@@ -118,6 +118,9 @@ public final class ScreenShareService extends Service {
     @Override public void onCreate() {
         super.onCreate();
         try { foregroundNotification(); YecScreenShare.noteService("前台服务已就绪"); }
+        catch (Throwable ignored) {}
+        // 2.0.11：悬浮小窗（LAN-Meeting 思路），App 退到后台/切应用仍可一键回共享界面
+        try { YecScreenShareOverlay.attach(this, YecScreenShare.peer()); }
         catch (Throwable t) {
             YecScreenShare.noteError("前台通知失败：" + t.getClass().getSimpleName());
             AppLog.e("ScreenShareService.fg", t);
@@ -137,8 +140,11 @@ public final class ScreenShareService extends Service {
                 : new Notification.Builder(this);
         b.setSmallIcon(R.mipmap.ic_launcher)
                 .setContentTitle("正在共享屏幕")
-                .setContentText("YEC 加密屏幕共享 · 可随时停止")
+                .setContentText("YEC 加密屏幕共享 · 点击返回 / 可随时停止")
                 .setOngoing(true);
+        // 2.0.11：悬浮窗未授权时，通知栏承担「一键回共享界面」降级路径
+        try { b.setContentIntent(YecScreenShareOverlay.backIntent(
+                this, YecScreenShare.peer())); } catch (Throwable ignored) {}
         Notification n = b.build();
         if (Build.VERSION.SDK_INT >= 29) {
             try { startForeground(NOTIFY_ID, n,
@@ -191,7 +197,8 @@ public final class ScreenShareService extends Service {
         int w = dm.widthPixels, h = dm.heightPixels;
         if (w <= 0 || h <= 0) { w = 1080; h = 1920; }
         realW = w; realH = h; realDpi = dm.densityDpi > 0 ? dm.densityDpi : 480;
-        float scale = Math.min(1f, (float) YecScreenShare.MAX_WIDTH / Math.max(w, h));
+        // 2.0.11：按画质档采集宽度（流畅 720 / 高清 960 / 超清 1080）
+        float scale = Math.min(1f, (float) YecScreenShare.captureWidth() / Math.max(w, h));
         int cw = Math.max(320, Math.round(w * scale));
         int ch = Math.max(240, Math.round(h * scale));
         cw &= ~1; ch &= ~1;
@@ -275,7 +282,7 @@ public final class ScreenShareService extends Service {
     private void onFrame(ImageReader r) {
         if (!running) return;
         long now = SystemClock.elapsedRealtime();
-        if (now - lastFrameAt < 1000L / YecScreenShare.MAX_FPS) { drop(r); return; }
+        if (now - lastFrameAt < 1000L / YecScreenShare.frameRate()) { drop(r); return; }
         lastFrameAt = now;
         Image image = null;
         Bitmap bmp = null, scaled = null;
@@ -295,12 +302,19 @@ public final class ScreenShareService extends Service {
                 scaled = Bitmap.createBitmap(bmp, 0, 0, image.getWidth(), image.getHeight());
             else scaled = bmp;
             jpegOut.reset();
-            scaled.compress(Bitmap.CompressFormat.JPEG, 62, jpegOut);
-            if (jpegOut.size() > YecScreenShare.MAX_FRAME - 4096) {
+            int q = YecScreenShare.jpegQuality();
+            scaled.compress(Bitmap.CompressFormat.JPEG, q, jpegOut);
+            // 2.0.11 自适应降质（借鉴 Lumen「丢弃陈旧帧而非堆积延迟」）：
+            // 单帧分片预算 420 片，超预算先降质重压一次，仍超则丢该帧，绝不堆积陈旧帧
+            int budget = 420 * YecScreenShare.FRAG_PAYLOAD;
+            if (jpegOut.size() > budget) {
                 jpegOut.reset();
-                scaled.compress(Bitmap.CompressFormat.JPEG, 38, jpegOut);
+                scaled.compress(Bitmap.CompressFormat.JPEG, Math.max(38, q - 22), jpegOut);
             }
-            if (jpegOut.size() > YecScreenShare.MAX_FRAME - 4096) return;
+            if (jpegOut.size() > YecScreenShare.MAX_FRAME - 4096) {
+                YecScreenShare.noteStaleDrop();
+                return;
+            }
             byte[] jpeg = jpegOut.toByteArray();
             byte[] frame = YecScreenShare.sealFrame(jpeg, key, ++frameSeq);
             if (frame == null) return;
@@ -340,6 +354,7 @@ public final class ScreenShareService extends Service {
 
     private void stopAll() {
         running = false;
+        try { YecScreenShareOverlay.detach(); } catch (Throwable ignored) {}
         try { ScreenShareAudio.stop(); } catch (Throwable ignored) {}
         synchronized (displayLock) {
             try { if (display != null) display.release(); } catch (Throwable ignored) {}

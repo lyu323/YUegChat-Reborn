@@ -397,3 +397,39 @@ UI 架构为渐进接管（核心页面已切换，其余仍走 `UiKit` 但语�
 ### 边界补充
 冻结重建为检测式自愈（ROM 停投屏后约 2s 内重建，期间可能短重复上一帧）；
 自动检测不申请新权限（缺 `BLUETOOTH_CONNECT` 只如实显示）；UI 架构渐进接管。
+
+---
+
+## 附：2.0.11 逐项增补
+
+### 第 32/33 组件
+| 组件 | 是什么 / 干什么 | 配合 | 核心度 |
+| --- | --- | --- | --- |
+| `YecIntegrityV3` | 8192B 块对齐 SHA-256 摘要链、10 类用途域契约、failClosed()（Keystore/行链/Rust 内核任一不可用即关闸）、projectionSignal() 读投影会话态 | `YecKeyVault`、`YecDbChain`、`YecMetrics`、`YuShield` 报告 | ★★ |
+| `YecSocialHub` | 5 组功能矩阵（消息/通讯录/发现/支付/系统），只返回 `Router.route` 真实存在的入口；封装 ChatStore 置顶/免打扰、未读汇总、会话搜索 | `Router`、`ChatStore`、`SocialHubActivity` | ★★ |
+
+### 新增类逐项
+| 类 | 是什么 | 干什么用 | 核心度 |
+| --- | --- | --- | --- |
+| `YecScreenShareOverlay` | 悬浮小窗（`yec-overlay/2.0.11`） | TYPE_APPLICATION_OVERLAY 胶囊，点击回共享界面/可拖动；canDraw/openSettings/backIntent/attach/detach；未授权通知栏降级 | ★★ |
+| `UiV3` | 全新设计语言 V3 | 覆写 UiKit 可变色板全局焕新 + 分段列表/8dp 卡片/编辑式排版/5 档形状；6 个 GitHub 开源参考 | ★★ |
+| `SocialHubActivity` | 功能中枢页 | V3 分段列表渲染全部真实路由 + 画质切换/悬浮窗授权/自检入口 | ★ |
+
+### 开源参考与借鉴点（不引入依赖、不复制代码）
+Material 3 Expressive（35 形状/情感化动效）、FormaUI（8dp 圆角/编辑式排版）、
+Compose-Settings（分段列表）、ComposeCookBook（组件分类）、fluentui-android（高对比）、
+EzChat/HTQ_QQ/EasyChat/SHChatMessageUI（QQ 微信式 IM 界面）、
+SQLCipher v5（AES-256-GCM/8192B 页）、libsodium（域分离）、
+TianshangGuard（fail-closed/API34+ 投影信号）、AESJniEncrypt（拒绝降级）、
+Lumen（丢弃陈旧帧/硬编）、LAN-Meeting（悬浮小窗/按需观看）、Echoshare（心跳恢复）、
+OpenCSS/Piik（LAN 直连信令）。
+
+### 保持无闪退的边界
+新增组件走 `initDeferred` 串行队列、init 只读契约；悬浮窗静态文案零逐帧刷新；
+画质档只改 volatile 参数；采集宽度下次会话生效以避免运行中重建链路。
+不动首启门控/低分配轮询/观看端渲染去抖/退出硬契约。
+
+### 数字
+YEC/YU盾 2.0.11、`yec-screenshare/2.0.11`、`yec-overlay/2.0.11`、
+`yec-integrity-v3/2.0.11`、`yec-social-hub/2.0.11`、`yuegchat-ui-v3/2.0.11`；
+组件 33、YU盾 报告 37 项、自检页 130 卡片、YEC 自检 90 项、审计 195 项（34 组）。

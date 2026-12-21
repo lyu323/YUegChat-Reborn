@@ -327,3 +327,37 @@ emptyState / dialog / shell）。`DesignShowcaseActivity` 为可视化验收页�
 ### 版本演进补充
 **2.0.10**：完整实时屏幕共享（真实尺寸 + 冻结重建 + 看门狗）、观看端渲染去抖根治
 5 秒闪退、局域网蓝牙自动检测组件、全新完整 UI 体系 UiV2 接入两系统。
+
+---
+
+## 附：2.0.11 增补（画质悬浮窗 / 全新 UI V3 / 开源参考落地）
+
+### 组件数 31 → 33
+- **第 32 组件 `YecIntegrityV3`**（`yec-integrity-v3/2.0.11`）：借鉴 SQLCipher v5
+  （AES-256-GCM / 8192B 页）、libsodium（域分离）、TianshangGuard（fail-closed、
+  API34+ MediaProjection 信号）、AESJniEncrypt（拒绝降级）。8192B 块对齐摘要链、
+  10 类用途域契约、failClosed() 关闸留痕、projectionSignal()
+- **第 33 组件 `YecSocialHub`**（`yec-social-hub/2.0.11`）：QQ/微信式 5 组功能矩阵，
+  复用既有 27 条路由与 ChatStore 置顶/免打扰/未读/搜索能力
+
+### 屏幕共享（`yec-screenshare/2.0.11`）
+- 画质档 Q_SMOOTH/Q_HD/Q_ULTRA（720/960/1080p，q62/82/88，12/12/10fps），
+  默认高清；`YECSS:QUALITY` 信令同步
+- 自适应降质（420 片预算）+ 陈旧帧丢弃，借鉴 Lumen「丢弃陈旧帧而非堆积延迟」
+- `YecScreenShareOverlay`（`yec-overlay/2.0.11`）：TYPE_APPLICATION_OVERLAY 悬浮小窗，
+  点击回共享界面、可拖动；未授权时通知栏 contentIntent 降级；attach/detach 幂等
+
+### 全新 UI V3（第 8 层补充）
+`design/UiV3.java`（`yuegchat-ui-v3/2.0.11`）：借鉴 M3 Expressive / FormaUI /
+Compose-Settings / ComposeCookBook / fluentui-android / EzChat 等。
+**覆写 UiKit 可变静态色板**让旧 50+ 页面整体焕新；新增 segmentedList /
+expressiveCard / displayText / shapeBadge（5 档形状、默认 8dp）。
+`SocialHubActivity`、`DesignShowcaseActivity` 全量使用；Home/Chat 经 applyGlobal 接入。
+
+### 数字口径
+YU盾 报告 **37** 项、自检页 **130** 卡片、YEC 自检 **90** 项、审计 **195 项**（34 组）、
+组件 **33**。YEC/YU盾 2.0.11，`yec-lifecycle/2.0.11`。
+
+### 版本演进补充
+**2.0.11**：画质档/悬浮小窗、GitHub 开源参考落地两系统、全新 UI V3 全局焕新、
+QQ/微信式功能中枢；保持 2.0.10 无闪退契约不回退。

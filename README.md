@@ -1,11 +1,22 @@
-# YUegChat · 2.0.10 全新主线
+# YUegChat · 2.0.11 全新主线
 
 > 新仓库 `lyu323/YUegChat-Reborn`，基于 1.0.58 全部核心资产重建：Java/XML 全功能源码、
 > Rust 原生加密内核（4 ABI · 16KB 页对齐）、YEC 加密内核与 YU盾 环境防护两套系统、
 > MVC/MVP/MVVM、IM/近场/VoIP/钱包/媒体管线、后端与控制台，App 名称仍为 **YUegChat**，
 > 签名证书 `c18636817da084cc` 不变（可直接覆盖安装）。
 
-## 2.0.10 本版重点：完整实时屏幕共享 / 5 秒闪退根治 / 自动检测 / 全新完整 UI
+## 2.0.11 本版重点：画质悬浮窗 / 全新 UI V3 / 开源参考落地
+
+- 屏幕共享画质 3 档（默认高清 960p q82、超清 1080p q88）+ 自适应降质/陈旧帧丢弃
+- 悬浮小窗：退出/切换 App 点击即回共享界面；未授权时通知栏降级
+- 借鉴 GitHub 开源项目（M3 Expressive / FormaUI / Compose-Settings / Lumen / LAN-Meeting /
+  SQLCipher v5 / libsodium / TianshangGuard / EzChat 等），**不引入依赖、不复制代码**
+- 全新 UI V3：覆写全局色板让旧页面整体焕新 + 分段列表/8dp 圆角/编辑式排版
+- 新增 YEC 第 32/33 组件 `YecIntegrityV3`、`YecSocialHub`；功能中枢页渲染全部真实路由
+- 保持 2.0.10 无闪退成果不动，新增组件走串行队列与纯契约
+详见 `docs/2.0.11-画质悬浮窗与全新UIV3.md`。
+
+## 2.0.10 基础：完整实时屏幕共享 / 5 秒闪退根治 / 自动检测 / 全新完整 UI
 
 - 屏幕共享「切应用看不见」根治：VirtualDisplay 真实屏幕尺寸 + 帧内容冻结检测
   自动重建 + 4s 无帧看门狗；12fps、完整比例、全屏观看

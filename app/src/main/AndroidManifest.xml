@@ -35,6 +35,8 @@
     <!-- 2.0.7 屏幕共享：Android 14+ 要求 mediaProjection 类型前台服务 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- 2.0.11：屏幕共享悬浮小窗，退出/切换 App 时可一键返回共享界面（需用户主动授权） -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"/>
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30"/>
@@ -97,6 +99,7 @@
             android:exported="false" android:foregroundServiceType="mediaProjection"/>
         <activity android:name="com.yuegchat.app.screenshare.ScreenShareActivity" android:exported="false"/>
         <activity android:name="com.yuegchat.app.design.DesignShowcaseActivity" android:exported="false"/>
+        <activity android:name="com.yuegchat.app.design.SocialHubActivity" android:exported="false"/>
         <activity android:name="com.yuegchat.app.yushield.YuShieldActivity" android:exported="false"/>
         <activity android:name="com.yuegchat.app.ui.SelfCheckActivity" android:exported="false" android:label="架构自检"/>
             <!-- 1.0.42：YEC 媒体管线只读共享私有文件（不导出、临时授权） -->

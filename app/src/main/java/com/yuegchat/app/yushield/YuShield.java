@@ -30,7 +30,7 @@ import java.util.List;
  */
 public final class YuShield {
 
-    public static final String VERSION = "YUS/2.0.10";
+    public static final String VERSION = "YUS/2.0.11";
 
     private static final YuShield I = new YuShield();
     public static YuShield get() { return I; }
@@ -176,6 +176,24 @@ public final class YuShield {
                         + com.yuegchat.app.yec.YecRootProbe.comboThreshold(),
                         YuShieldPolicy.W_BACKEND,
                         com.yuegchat.app.yec.YecRootProbe.result().rooted));
+            } catch (Throwable ignored) {}
+            try {
+                // 2.0.11：GitHub 开源工程实践落地结论
+                out.add(new YuShieldReport.Item("YEC 开源参考落地（SQLCipher/libsodium/LAN-Meeting/M3）",
+                        com.yuegchat.app.yec.YecIntegrityV3.get().status()
+                        + "\n" + com.yuegchat.app.yec.YecIntegrityV3.get().snapshot()
+                        + "\n" + com.yuegchat.app.yec.YecSocialHub.status()
+                        + "\n" + com.yuegchat.app.design.UiV3.status(),
+                        YuShieldPolicy.W_BACKEND, false));
+            } catch (Throwable ignored) {}
+            try {
+                // 2.0.11：画质档 / 悬浮小窗 / 陈旧帧收敛
+                out.add(new YuShieldReport.Item("YEC 屏幕共享画质与悬浮窗联动",
+                        com.yuegchat.app.yec.YecScreenShare.statusOf()
+                        + "\n" + com.yuegchat.app.screenshare.YecScreenShareOverlay.status()
+                        + "\n画质档 " + com.yuegchat.app.yec.YecScreenShare.qualityName()
+                        + " · 陈旧帧丢弃 " + com.yuegchat.app.yec.YecScreenShare.staleDrops(),
+                        YuShieldPolicy.W_BACKEND, false));
             } catch (Throwable ignored) {}
             try {
                 // 2.0.10：局域网/蓝牙自动检测与自动运行状态

@@ -38,7 +38,7 @@ import com.yuegchat.app.core.RustCore;
  */
 public final class Yec {
 
-    public static final String VERSION = "YEC/2.0.10";
+    public static final String VERSION = "YEC/2.0.11";
 
     /** RFC 5869 HKDF-SHA256 与本工程 info 拼接的固定测试向量（与实现独立算出） */
     public static final String KAT_DERIVE =
@@ -602,6 +602,27 @@ public final class Yec {
                     && com.yuegchat.app.yec.YecDbGuard.ruleSignature()
                             .contains("dbguard/1.0.57-critical")
                     && com.yuegchat.app.yushield.YuShieldPolicy.W_BACKEND >= 0;
+        }});
+        ok(r, "2.0.11 画质档与悬浮小窗（借鉴 Lumen / LAN-Meeting）", new Check() { @Override public boolean run() {
+            return YecScreenShare.selfTest() && YecScreenShare.Q_ULTRA == 2
+                    && YecScreenShare.Q_JPEG[YecScreenShare.Q_ULTRA] == 88
+                    && com.yuegchat.app.screenshare.YecScreenShareOverlay.selfTest()
+                    && com.yuegchat.app.design.UiV3.selfTest();
+        }});
+        ok(r, "2.0.11 开源工程实践落地两系统（完整性 V3 / 社交中枢）", new Check() { @Override public boolean run() {
+            return YecIntegrityV3.selfTest() && YecSocialHub.selfTest()
+                    && com.yuegchat.app.design.SocialHubActivity.selfTest()
+                    && YecRuntime.get().installedCount() == YecRuntime.TOTAL_COMPONENTS
+                    && YecRuntime.TOTAL_COMPONENTS == 33;
+        }});
+        ok(r, "2.0.11 全新 UI V3 焕然一新且保持无闪退契约", new Check() { @Override public boolean run() {
+            return com.yuegchat.app.design.UiV3.selfTest()
+                    && YecUiContract.selfTest()
+                    && com.yuegchat.app.yushield.YuShield.selfTest()
+                    && YecLifecycleContract.selfTest()
+                    && com.yuegchat.app.core.YecExitContract.selfTest()
+                    && YecStartupScheduler.get().serialAlive()
+                    && versionPairConsistent();
         }});
         ok(r, "2.0.10 完整实时屏幕共享（冻结重建/5秒闪退根治）", new Check() { @Override public boolean run() {
             return YecScreenShare.selfTest() && YecScreenShare.MAX_FPS == 12

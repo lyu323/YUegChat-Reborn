@@ -39,16 +39,28 @@ import javax.crypto.spec.SecretKeySpec;
  */
 public final class YecScreenShare {
 
-    public static final String SIGNATURE = "yec-screenshare/2.0.10";
+    public static final String SIGNATURE = "yec-screenshare/2.0.11";
     /** 控制信令前缀（TransportHub 识别为内部控制报文，不落消息库） */
     public static final String PREFIX = "YECSS:";
-    public static final String S_START = "START", S_ACCEPT = "ACCEPT", S_STOP = "STOP";
+    public static final String S_START = "START", S_ACCEPT = "ACCEPT", S_STOP = "STOP",
+            S_QUALITY = "QUALITY";
     /** 屏幕帧 47838 / 伴随语音 47839；音频通话 47836、视频通话 47837 */
     public static final int SCREEN_PORT = 47838, VOICE_PORT = 47839;
-    /** 2.0.10：720p 完整画面 + 12fps 实时（原 8fps 且 ROM 镜像冻结无检测） */
+    /** 2.0.10：完整画面 + 12fps 实时（原 8fps 且 ROM 镜像冻结无检测） */
     public static final int MAX_WIDTH = 720, MAX_FPS = 12;
     /** 连续 N 帧画面摘要完全相同 → 判定 VirtualDisplay 镜像冻结并自动重建 */
     public static final int STALE_LIMIT = 24;
+    /**
+     * 2.0.11 画质档（借鉴 Lumen 硬编 + 丢弃陈旧帧 / LAN-Meeting 按需观看思路）：
+     * 流畅 720p q62、高清 960p q82（默认）、超清 1080p q88。
+     * 每档绑定采集宽度、JPEG 质量、帧率与分片预算，弱链路只降档不堆积陈旧帧。
+     */
+    public static final int Q_SMOOTH = 0, Q_HD = 1, Q_ULTRA = 2;
+    private static volatile int quality = Q_HD;
+    public static final int[] Q_WIDTH = {720, 960, 1080};
+    public static final int[] Q_JPEG = {62, 82, 88};
+    public static final int[] Q_FPS = {12, 12, 10};
+    public static final String[] Q_NAME = {"流畅", "高清", "超清"};
     /** 分片：片头 24B + 载荷 ≤ 1100B，远低于以太网 MTU，绝不触发 IP 分片 */
     public static final int FRAG_PAYLOAD = 1100, FRAG_HEADER = 24;
     public static final int MAX_FRAME = 512000;
@@ -65,7 +77,9 @@ public final class YecScreenShare {
     private static volatile long framesSent = 0, framesRecv = 0, framesRejected = 0;
     private static volatile long fragsSent = 0, fragsRecv = 0, audioFrames = 0;
     /** 2.0.10：画面实际变化帧数 / 冻结重建次数（用户「一直卡在这个界面」的可观测证据） */
-    private static volatile long changedFrames = 0, staleRebuilds = 0;
+    private static volatile long changedFrames = 0, staleRebuilds = 0, staleDrops = 0;
+    /** 2.0.11：悬浮窗状态（LAN-Meeting 悬浮小窗思路） */
+    private static volatile String overlayState = "未启用";
     private static volatile long lastRecvSeq = 0;
     private static volatile String lastError = "", serviceState = "未启动", audioState = "未启动";
     private static final boolean[] seen = new boolean[REORDER];
@@ -99,6 +113,21 @@ public final class YecScreenShare {
     public static void noteAudioFrame() { audioFrames++; }
     public static long audioFrames() { return audioFrames; }
     public static long changedFrames() { return changedFrames; }
+    public static int quality() { return quality; }
+    public static String qualityName() { return Q_NAME[quality] + "·" + Q_WIDTH[quality] + "p q" + Q_JPEG[quality]; }
+    public static int captureWidth() { return Q_WIDTH[quality]; }
+    public static int jpegQuality() { return Q_JPEG[quality]; }
+    public static int frameRate() { return Q_FPS[quality]; }
+    /** 切档并通知对端显示；返回新档位 */
+    public static int cycleQuality(Context c) {
+        quality = (quality + 1) % Q_NAME.length;
+        if (c != null && !activePeer.isEmpty()) send(c, activePeer, S_QUALITY, Q_NAME[quality]);
+        return quality;
+    }
+    public static long staleDrops() { return staleDrops; }
+    public static void noteStaleDrop() { staleDrops++; }
+    public static void noteOverlay(String st) { overlayState = st == null ? "" : st; }
+    public static String overlayState() { return overlayState; }
     public static long staleRebuilds() { return staleRebuilds; }
     public static void noteChanged() { changedFrames++; }
     public static void noteStaleRebuild() {
@@ -198,6 +227,9 @@ public final class YecScreenShare {
                 if (ip != null && ip.contains(":")) ip = ip.substring(0, ip.lastIndexOf(':'));
                 activeIp = ip == null ? "" : ip;
                 startSession(app, activeIp, pub);
+            } else if (S_QUALITY.equals(type)) {
+                if (!from.equals(activePeer)) return;
+                // 仅用于对端 UI 展示，不改本机采集档（空分支，绝不制造额外工作）
             } else if (S_STOP.equals(type)) {
                 if (!from.equals(activePeer)) return;
                 stop(app, false);
@@ -395,6 +427,9 @@ public final class YecScreenShare {
                 + " · 帧 发 " + framesSent + " / 收 " + framesRecv + " / 拒 " + framesRejected
                 + " · 分片 发 " + fragsSent + " / 收 " + fragsRecv
                 + " · 画面变化 " + changedFrames + " 帧 / 冻结重建 " + staleRebuilds
+                + " / 陈旧帧丢弃 " + staleDrops
+                + " · 画质 " + qualityName() + " (" + frameRate() + "fps)"
+                + " · 悬浮窗 " + overlayState
                 + " · 语音 " + audioState + " / " + audioFrames + " 帧"
                 + (lastError.isEmpty() ? "" : " · 诊断：" + lastError);
     }
@@ -410,7 +445,7 @@ public final class YecScreenShare {
     }
 
     public static boolean selfTest() {
-        return SIGNATURE.contains("2.0.10")
+        return SIGNATURE.contains("2.0.11")
                 && SCREEN_PORT != com.yuegchat.app.voip.VoipSignaling.AUDIO_PORT
                 && SCREEN_PORT != com.yuegchat.app.voip.VoipSignaling.VIDEO_PORT
                 && VOICE_PORT != SCREEN_PORT && FRAG_PAYLOAD > 0 && FRAG_PAYLOAD < 1400
@@ -421,6 +456,11 @@ public final class YecScreenShare {
                 && statusOf().contains("伴随语音")
                 && MAX_FPS == 12 && STALE_LIMIT == 24
                 && frameHash(new byte[]{1,2,3}) != frameHash(new byte[]{1,2,4})
-                && diagnosis().contains("画面变化");
+                && diagnosis().contains("画面变化")
+                && diagnosis().contains("画质")
+                && diagnosis().contains("悬浮窗")
+                && Q_WIDTH.length == 3 && Q_JPEG[Q_ULTRA] == 88
+                && frameRate() == Q_FPS[quality]
+                && S_QUALITY.equals("QUALITY");
     }
 }

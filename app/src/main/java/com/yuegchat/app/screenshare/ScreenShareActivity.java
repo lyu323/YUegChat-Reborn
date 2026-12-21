@@ -125,6 +125,25 @@ public final class ScreenShareActivity extends Activity {
         fp.topMargin = UiKit.dp(this, DesignTokens.SPACE_2);
         contentBox.addView(fullBtn, fp);
 
+        // 2.0.11：画质档与悬浮窗授权，当面可切、可授权
+        contentBox.addView(DesignSystem.primaryButton(this, "画质切换（流畅 / 高清 / 超清）",
+                new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                int q = YecScreenShare.cycleQuality(ScreenShareActivity.this);
+                com.yuegchat.app.design.UiV3.dialog(ScreenShareActivity.this, "画质",
+                        "已切换至 " + YecScreenShare.qualityName()
+                        + " · JPEG 质量与帧率即时生效，采集宽度下次会话生效");
+                applyDiag();
+            }
+        }), fp);
+        contentBox.addView(DesignSystem.primaryButton(this, "开启悬浮窗（切应用可一键返回）",
+                new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                com.yuegchat.app.screenshare.YecScreenShareOverlay.openSettings(
+                        ScreenShareActivity.this);
+            }
+        }), fp);
+
         contentBox.addView(DesignSystem.primaryButton(this,
                 "host".equals(mode) ? "停止共享" : "结束观看",
                 new View.OnClickListener() {
@@ -178,8 +197,10 @@ public final class ScreenShareActivity extends Activity {
     }
 
     private void applyDiag() {
-        String d = YecScreenShare.diagnosis() + "\n" + ScreenShareAudio.status()
-                + "\n" + DesignSystem.status();
+        String d = YecScreenShare.diagnosis()
+                + "\n" + com.yuegchat.app.screenshare.YecScreenShareOverlay.status()
+                + "\n" + ScreenShareAudio.status()
+                + "\n" + com.yuegchat.app.design.UiV3.status();
         if (!d.equals(lastDiag)) { lastDiag = d; if (diag != null) diag.setText(d); }
         if ("viewer".equals(mode)) {
             String st = "正在观看 " + peer + " 的屏幕 · 已收 "
