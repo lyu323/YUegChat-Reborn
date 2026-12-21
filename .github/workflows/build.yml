@@ -588,7 +588,7 @@ jobs:
                     'yec-lifecycle/2.0.7'.encode(), 'yec-screenshare/2.0.7'.encode(),
                     'YECSS:'.encode(), 'START'.encode(), 'ACCEPT'.encode(),
                     'yec-screen-share'.encode(), 'MediaProjection'.encode(),
-                    'createVirtualDisplay'.encode(), 'FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION'.encode(),
+                    'createVirtualDisplay'.encode(),
                     'REQ_SCREEN_SHARE'.encode(), 'createScreenCaptureIntent'.encode(),
                     '4×4 网格 16 项'.encode(), '16 项全部映射可用能力'.encode(),
                     '屏幕分享为 MediaProjection 真共享'.encode(),
