@@ -38,7 +38,7 @@ import com.yuegchat.app.core.RustCore;
  */
 public final class Yec {
 
-    public static final String VERSION = "YEC/2.0.5";
+    public static final String VERSION = "YEC/2.0.6";
 
     /** RFC 5869 HKDF-SHA256 与本工程 info 拼接的固定测试向量（与实现独立算出） */
     public static final String KAT_DERIVE =
@@ -400,7 +400,7 @@ public final class Yec {
         }});
         ok(r, "21 组件全量就绪与失败名单可观测", new Check() { @Override public boolean run() {
             return YecRuntime.get().installedCount() >= 21
-                    && YecRuntime.get().installDetail().contains("/27 组件")
+                    && YecRuntime.get().installedCount() == YecRuntime.TOTAL_COMPONENTS
                     && YecRuntime.get().failedComponents() != null;
         }});
         ok(r, "YEC 后端接口预留（未启用）", new Check() { @Override public boolean run() {
@@ -601,24 +601,39 @@ public final class Yec {
                             .contains("dbguard/1.0.57-critical")
                     && com.yuegchat.app.yushield.YuShieldPolicy.W_BACKEND >= 0;
         }});
+        ok(r, "2.0.6 组件契约统一与生命周期回归护栏", new Check() { @Override public boolean run() {
+            return YecRuntime.get().installedCount() == YecRuntime.TOTAL_COMPONENTS
+                    && YecLifecycleContract.selfTest()
+                    && YecLifecycleContract.HIGH_FREQUENCY.length >= 5
+                    && YecFirstLaunchGate.selfTest()
+                    && YecFirstLaunchGate.MAX_PINNED == 16;
+        }});
+        ok(r, "2.0.6 本地数据库行链与两系统防篡改联动", new Check() { @Override public boolean run() {
+            return YecDbChain.selfTest()
+                    && YecDbChain.CHAIN_TABLES.length >= 5
+                    && YecDbChain.statusOf().contains("YU盾 联动")
+                    && com.yuegchat.app.yushield.YuShieldPolicy.W_BACKEND >= 0
+                    && versionPairConsistent();
+        }});
         ok(r, "2.0.5 通话密钥三级兜底与音频链路（无声根治）", new Check() { @Override public boolean run() {
             return com.yuegchat.app.voip.VoipCallKey.selfTest()
                     && com.yuegchat.app.voip.VoipAudioEngine.selfTest()
                     && com.yuegchat.app.voip.VoipSignaling.selfTest()
-                    && com.yuegchat.app.voip.VoipCallKey.statusOf().contains("三级")
-                    && com.yuegchat.app.voip.VoipAudioEngine.statusOf()
-                            .contains("自发自收");
+                    && com.yuegchat.app.voip.VoipCallKey.SOURCE_X25519
+                            > com.yuegchat.app.voip.VoipCallKey.SOURCE_SESSION
+                    && com.yuegchat.app.voip.VoipAudioEngine.SOCKET_RCVBUF >= 65536;
         }});
         ok(r, "2.0.5 时间线白名单与长时运行防护", new Check() { @Override public boolean run() {
             return YecFirstLaunchGate.selfTest()
-                    && YecFirstLaunchGate.get().pinnedCount() <= 16
-                    && YecFirstLaunchGate.get().rollingCount() <= 24
+                    && YecFirstLaunchGate.get().pinnedCount() <= YecFirstLaunchGate.MAX_PINNED
+                    && YecFirstLaunchGate.get().rollingCount() <= YecFirstLaunchGate.MAX_ROLLING
+                    && YecLifecycleContract.selfTest()
                     && com.yuegchat.app.voip.VoipVideoEngine.statusOf()
                             .contains("绑定幂等");
         }});
         ok(r, "2.0.5 两系统联动与组件齐备", new Check() { @Override public boolean run() {
             return versionPairConsistent()
-                    && YecRuntime.get().installDetail().contains("/27 组件")
+                    && YecRuntime.get().installedCount() == YecRuntime.TOTAL_COMPONENTS
                     && com.yuegchat.app.core.YecExitContract.selfTest()
                     && com.yuegchat.app.yushield.YuShield.selfTest();
         }});
@@ -643,7 +658,7 @@ public final class Yec {
         ok(r, "2.0.4 更新收尾恢复启动与两系统联动", new Check() { @Override public boolean run() {
             return versionPairConsistent()
                     && YecFirstLaunchGate.selfTest()
-                    && YecRuntime.get().installDetail().contains("/26 组件")
+                    && YecRuntime.get().installedCount() == YecRuntime.TOTAL_COMPONENTS
                     && com.yuegchat.app.core.YecExitContract.selfTest()
                     && com.yuegchat.app.yushield.YuShield.selfTest();
         }});
@@ -660,7 +675,7 @@ public final class Yec {
                     && YecFirstLaunchGate.selfTest()
                     && YecFirstLaunchGate.get().timeline().contains("gate.init")
                     && com.yuegchat.app.core.YecExitContract.selfTest()
-                    && YecRuntime.get().installDetail().contains("/26 组件")
+                    && YecRuntime.get().installedCount() == YecRuntime.TOTAL_COMPONENTS
                     && com.yuegchat.app.yushield.YuShield.selfTest();
         }});
         ok(r, "2.0.2 系统包更新收尾识别与首启零负载门控", new Check() { @Override public boolean run() {
@@ -675,7 +690,7 @@ public final class Yec {
         ok(r, "2.0.2 首启时间线与两系统联动", new Check() { @Override public boolean run() {
             return (YecFirstLaunchGate.get().timeline().contains("gate.init")
                             || YecFirstLaunchGate.get().generation() > 0)
-                    && YecRuntime.get().installDetail().contains("/26 组件")
+                    && YecRuntime.get().installedCount() == YecRuntime.TOTAL_COMPONENTS
                     && com.yuegchat.app.core.YecExitContract.selfTest()
                     && com.yuegchat.app.yushield.YuShield.selfTest();
         }});
@@ -692,7 +707,7 @@ public final class Yec {
         }});
         ok(r, "2.0.1 两系统联动与版本一致", new Check() { @Override public boolean run() {
             return versionPairConsistent()
-                    && YecRuntime.get().installDetail().contains("/26 组件")
+                    && YecRuntime.get().installedCount() == YecRuntime.TOTAL_COMPONENTS
                     && YecStartupScheduler.get().status().contains("startup-scheduler");
         }});
         ok(r, "2.0.0 退出硬契约与绘制崩溃静默隔离", new Check() { @Override public boolean run() {

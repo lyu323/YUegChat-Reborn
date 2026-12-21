@@ -43,7 +43,7 @@ public final class YecFirstLaunchGate {
     private static final String PREF = "yec_first_launch_gate_v1";
     private static final String K_TRACE = "trace", K_VER = "ver", K_GEN = "gen",
             K_DONE = "gate_done", K_LAST_FIRST = "last_first";
-    private static final int MAX_PINNED = 16, MAX_ROLLING = 24;
+    public static final int MAX_PINNED = 16, MAX_ROLLING = 24;
 
     /** 首启进程放行所需：连续前台时长 + 至少一次用户交互 */
     public static final long STABLE_MS = 20000L;

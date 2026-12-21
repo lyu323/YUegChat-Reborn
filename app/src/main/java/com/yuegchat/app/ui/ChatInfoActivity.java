@@ -569,6 +569,8 @@ public class ChatInfoActivity extends BaseActivity {
                 .setPositiveButton("确认清空", new android.content.DialogInterface.OnClickListener() {
                     @Override public void onClick(android.content.DialogInterface d, int w) {
                         try {
+                            com.yuegchat.app.yec.YecDbChain.noteWrite(
+                                    ChatInfoActivity.this, "清空聊天记录");
                             DatabaseHelper.getInstance(ChatInfoActivity.this)
                                     .getWritableDatabase().delete(DatabaseHelper.TABLE_MESSAGES,
                                     "(sender_id=? AND receiver_id=?) OR (sender_id=? AND receiver_id=?)",

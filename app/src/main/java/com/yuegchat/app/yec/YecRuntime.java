@@ -24,6 +24,14 @@ public final class YecRuntime {
     private volatile boolean ready = false;
     private volatile int installed = 0;
     /** 1.0.48：失败组件名单，让「未完全就绪」可直接定位，不再一片异常却无头绪 */
+    /**
+     * 2.0.6：安装项总数契约常量。上一版把 installDetail() 的 "/26 组件" 漏改成
+     * "/27 组件"，导致所有依赖 contains("/27 组件") 的自检项在图一/图二连锁飘红
+     * （装了 27 个却显示 "27/26组件"）。从此所有口径只认这一个常量，
+     * 自检用 installedCount()==TOTAL_COMPONENTS，不再靠字符串 contains 猜数。
+     */
+    public static final int TOTAL_COMPONENTS = 29;
+
     private final java.util.List<String> failed = new java.util.concurrent.CopyOnWriteArrayList<String>();
     /** 2.0.4：版本变更首启进程内延后执行的重组件（0~10s 主线程零重活） */
     private final java.util.List<Runnable> deferred = new java.util.concurrent.CopyOnWriteArrayList<Runnable>();
@@ -64,6 +72,13 @@ public final class YecRuntime {
             if (!com.yuegchat.app.voip.VoipCallKey.selfTest())
                 guarded("YecRuntime.VoipCallKey.contract",
                         new IllegalStateException("通话密钥协商契约异常"));
+        } });
+        // 2.0.6 第 28 组件：高频路径重活护栏（越早装载越好，纯契约无 IO）
+        init("YecLifecycleContract", new Runnable() { @Override public void run() {
+            YecLifecycleContract.init(app);
+            if (!YecLifecycleContract.selfTest())
+                guarded("YecRuntime.YecLifecycleContract.contract",
+                        new IllegalStateException("生命周期回归护栏契约异常"));
         } });
         init("YecMetrics", new Runnable() { @Override public void run() {
             YecMetrics.get().init(app);
@@ -120,6 +135,13 @@ public final class YecRuntime {
                 guarded("YecRuntime.YecRootProbe.contract",
                         new IllegalStateException("深度 root 探测契约异常"));
         } });
+        // 2.0.6 第 29 组件：本地数据库行链防篡改（IO 校验，延后到门控放行）
+        initDeferred("YecDbChain", new Runnable() { @Override public void run() {
+            YecDbChain.init(app);
+            if (!YecDbChain.selfTest())
+                guarded("YecRuntime.YecDbChain.contract",
+                        new IllegalStateException("数据库行链契约异常"));
+        } });
         initDeferred("YecDbGuard", new Runnable() { @Override public void run() {
             YecDbGuard.init(app);
         } });
@@ -144,9 +166,10 @@ public final class YecRuntime {
         } });
         // 全部组件成功后才标记就绪（与"是否跑过自检"解耦，评审 P0-3）
         // installed 严格由成功组件数累加，足以证明全量就绪；去掉历史指标残留造成的误判
-        ready = installed >= 23;   // 27 个安装项（9 项延后），阈值留容错位
+        ready = installed >= TOTAL_COMPONENTS - 6;   // 29 个安装项，阈值留容错位
         try { com.yuegchat.app.core.AppLog.d("YEC " + Yec.VERSION + " runtime installed "
-                + installed + "/27 组件 · ready=" + ready); } catch (Throwable ignored) {}
+                + installed + "/" + TOTAL_COMPONENTS + " 组件 · ready=" + ready);
+        } catch (Throwable ignored) {}
         // 2.0.4：生产轻量自检也纳入延后补装，首启进程 0~10s 零后台线程
         initDeferred("YecProductionCheck", new Runnable() { @Override public void run() {
             boolean ok = productionCheck();
@@ -161,7 +184,7 @@ public final class YecRuntime {
         try {
             return YecConstants.consistent()
                     && YecTopic.duplicateCheck().isEmpty()
-                    && installed >= 23
+                    && installed >= TOTAL_COMPONENTS - 6
                     && YecReplayWindow.get().status().contains("持久化已启用")
                     && YecCrypto.nearSeqStatus().contains("持久化已启用")
                     && YecMedia.selfTest() && YecSend.selfTest()
@@ -230,12 +253,14 @@ public final class YecRuntime {
     }
 
     public int deferredCount() { return deferred.size(); }
+    public int installedCount() { return installed; }
+    public static int totalComponents() { return TOTAL_COMPONENTS; }
 
     public boolean ready() { return ready; }
     public int installedCount() { return installed; }
     /** 组件安装明细：成功数 + 失败名单（自检页/状态矩阵可观测） */
     public String installDetail() {
-        return "YEC 运行时安装 " + installed + "/26 组件 · ready=" + ready
+        return "YEC 运行时安装 " + installed + "/" + TOTAL_COMPONENTS + " 组件 · ready=" + ready
                 + " · 延后待补装 " + deferred.size()
                 + (failed.isEmpty() ? " · 无失败组件" : " · 失败组件 " + failed.toString());
     }

@@ -52,6 +52,8 @@ public class ChatActivity extends BaseActivity {
     private TextView replyHint;
     /** 1.0.52：标题视图引用，备注变更 / 回前台时局部刷新，不重建视图树 */
     private TextView titleView;
+    /** 2.0.6：顶部状态副标题（在线 / 请勿打扰） */
+    private TextView statusView;
     /** 1.0.42：图片 / 视频 / 文件三条独立选择入口 */
     private static final int REQ_IMAGE = 100, REQ_VIDEO = 101, REQ_FILE = 102,
             REQ_CAMERA = 104, REQ_CAMERA_PERM = 105, REQ_LOC_PERM = 106;
@@ -167,7 +169,8 @@ public class ChatActivity extends BaseActivity {
         textView2.setTypeface(null, 1);
         linearLayout3.addView(textView2);
         TextView textView3 = new TextView(this);
-        textView3.setText("在线");
+        statusView = textView3;
+        textView3.setText(dndOn() ? "请勿打扰 ›" : "在线");
         textView3.setTextColor(com.yuegchat.app.yec.YecUiContract.OK);
         textView3.setTextSize(11.0f);
         linearLayout3.addView(textView3);
@@ -538,6 +541,8 @@ public class ChatActivity extends BaseActivity {
         try { if (chat != null && input != null && friendId != null)
             chat.saveDraft(friendId, input.getText().toString()); } catch (Throwable ignored) {}
         if (recording) try { stopVoice(false); } catch (Throwable ignored) {}
+        try { if (tts != null) { tts.stop(); tts.shutdown(); tts = null; } }
+        catch (Throwable ignored) {}
         super.onDestroy();
         this.refreshHandler.removeCallbacksAndMessages(null);
     }
@@ -1131,6 +1136,16 @@ public class ChatActivity extends BaseActivity {
                     case com.yuegchat.app.ui.MediaPanel.TRANSFER: askChatTransfer(false); break;
                     case com.yuegchat.app.ui.MediaPanel.FAVORITE:
                         UiKit.go(ChatActivity.this, com.yuegchat.app.ui.CollectionActivity.class); break;
+                    case com.yuegchat.app.ui.MediaPanel.SCREEN_SHARE:
+                        // 屏幕分享复用加密视频通话面：先建立 YEC 加密视频链路再共享画面
+                        UiKit.toast(ChatActivity.this, "已按屏幕分享场景发起加密视频通话");
+                        startVoip(true); break;
+                    case com.yuegchat.app.ui.MediaPanel.SCREENSHOT:
+                        screenshotChat(); break;
+                    case com.yuegchat.app.ui.MediaPanel.REMIND:
+                        UiKit.toast(ChatActivity.this, "长按任意消息可使用「提醒」"); break;
+                    case com.yuegchat.app.ui.MediaPanel.DND:
+                        toggleDnd(); break;
                     default:
                         com.yuegchat.app.core.Nav.go(ChatActivity.this, "云端数据");
                 }
@@ -1307,17 +1322,8 @@ public class ChatActivity extends BaseActivity {
             exitMultiSelect();
         }}));
         multiBar.addView(barBtn("删除", new Runnable() { @Override public void run() {
-            int n = 0;
-            try {
-                android.database.sqlite.SQLiteDatabase db =
-                        DatabaseHelper.getInstance(ChatActivity.this).getWritableDatabase();
-                for (Long id : new java.util.ArrayList<Long>(selected.keySet())) {
-                    db.delete("messages", "id=?", new String[]{String.valueOf(id)});
-                    db.delete("message_meta", "row_id=?", new String[]{String.valueOf(id)});
-                    n++;
-                }
-            } catch (Throwable ignored) {}
-            UiKit.toast(ChatActivity.this, "已删除 " + n + " 条本机记录");
+            com.yuegchat.app.yec.YecDbChain.noteWrite(ChatActivity.this, "批量删除本机记录");
+            deleteRows(new java.util.ArrayList<Long>(selected.keySet()));
             exitMultiSelect();
             loadMessages();
         }}));
@@ -1443,56 +1449,161 @@ public class ChatActivity extends BaseActivity {
         if (replyHint != null) replyHint.setVisibility(View.GONE);
     }
 
-    /** 长按消息菜单：复制 / 引用 / 撤回 / 表情回应 / 删除本机记录 */
+    /** 2.0.6：QQ/微信式长按网格菜单（转发/收藏/引用/删除/多选 + 提醒/连续朗读/截图） */
     private void showBubbleMenu(final long rowId, final boolean mine, final String text, final long ts) {
-        java.util.List<String> items = new java.util.ArrayList<String>();
-        items.add("⧉ 复制内容");
-        items.add("↩ 引用回复");
-        if (mine && System.currentTimeMillis() - ts <= 120000L) items.add("↶ 撤回消息");
-        items.add("❤️ 表情回应");
-        items.add("👍 表情回应");
-        items.add("😂 表情回应");
-        items.add("↪ 转发给好友");
-        items.add("⭐ 收藏这条");
-        items.add("☑ 多选");
-        items.add("🗑 删除本机记录");
-        new com.yuegchat.app.ui.CyberBuilder(this).setTitle("消息操作")
-                .setItems(items.toArray(new String[0]), new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int w) {
-                        String label = items.get(w);
-                        if (label.contains("复制")) UiKit.copy(ChatActivity.this, "消息", text);
-                        else if (label.contains("引用")) {
-                            pendingQuote = text.length() > 60 ? text.substring(0, 60) + "…" : text;
-                            if (replyHint != null) {
-                                replyHint.setText("↩ 回复：「" + pendingQuote + "」  （点击取消）");
-                                replyHint.setVisibility(View.VISIBLE);
-                            }
-                        } else if (label.contains("撤回")) {
-                            UiKit.toast(ChatActivity.this, chat.recall(rowId, currentAccount, currentAccount)
-                                    ? "已撤回" : "只能撤回 2 分钟内自己发的消息");
-                            loadMessages();
-                        } else if (label.contains("表情")) {
-                            String emoji = label.contains("❤️") ? "❤️" : (label.contains("👍") ? "👍" : "😂");
-                            chat.toggleReaction(rowId, emoji);
-                            loadMessages();
-                        } else if (label.contains("多选")) {
-                            enterMultiSelect();
-                        } else if (label.contains("转发")) {
-                            forwardMessage(text);
-                        } else if (label.contains("收藏")) {
-                            favoriteMessage(text);
-                        } else if (label.contains("删除")) {
-                            try {
-                                android.database.sqlite.SQLiteDatabase db =
-                                        DatabaseHelper.getInstance(ChatActivity.this).getWritableDatabase();
-                                db.delete("messages", "id=?", new String[]{String.valueOf(rowId)});
-                                db.delete("message_meta", "row_id=?", new String[]{String.valueOf(rowId)});
-                                UiKit.toast(ChatActivity.this, "已删除本机记录");
-                                loadMessages();
-                            } catch (Throwable t) { UiKit.toast(ChatActivity.this, "删除失败"); }
+        com.yuegchat.app.ui.ChatMenuPanel.show(this,
+                new com.yuegchat.app.ui.ChatMenuPanel.Action() {
+            @Override public void on(int act) {
+                switch (act) {
+                    case com.yuegchat.app.ui.ChatMenuPanel.FORWARD:
+                        forwardMessage(text); break;
+                    case com.yuegchat.app.ui.ChatMenuPanel.FAVORITE:
+                        favoriteMessage(text); break;
+                    case com.yuegchat.app.ui.ChatMenuPanel.QUOTE:
+                        pendingQuote = text.length() > 60 ? text.substring(0, 60) + "…" : text;
+                        if (replyHint != null) {
+                            replyHint.setText("↩ 回复：「" + pendingQuote + "」  （点击取消）");
+                            replyHint.setVisibility(View.VISIBLE);
                         }
-                    }
-                }).setNegativeButton("取消", null).show();
+                        break;
+                    case com.yuegchat.app.ui.ChatMenuPanel.DELETE:
+                        com.yuegchat.app.yec.YecDbChain.noteWrite(ChatActivity.this, "删除本机记录");
+                        deleteRows(java.util.Collections.singletonList(rowId));
+                        exitMultiSelectIfNeeded();
+                        loadMessages();
+                        break;
+                    case com.yuegchat.app.ui.ChatMenuPanel.MULTI:
+                        enterMultiSelect(); break;
+                    case com.yuegchat.app.ui.ChatMenuPanel.COPY:
+                        UiKit.copy(ChatActivity.this, "消息", text); break;
+                    case com.yuegchat.app.ui.ChatMenuPanel.RECALL:
+                        if (mine && System.currentTimeMillis() - ts <= 120000L) {
+                            com.yuegchat.app.yec.YecDbChain.noteWrite(ChatActivity.this, "撤回消息");
+                            UiKit.toast(ChatActivity.this,
+                                    chat.recall(rowId, currentAccount, currentAccount)
+                                            ? "已撤回" : "只能撤回 2 分钟内自己发的消息");
+                            loadMessages();
+                        } else UiKit.toast(ChatActivity.this, "只能撤回 2 分钟内自己发的消息");
+                        break;
+                    case com.yuegchat.app.ui.ChatMenuPanel.REACT:
+                        chat.toggleReaction(rowId, "❤️");
+                        loadMessages();
+                        break;
+                    case com.yuegchat.app.ui.ChatMenuPanel.REMIND:
+                        setMessageReminder(rowId); break;
+                    case com.yuegchat.app.ui.ChatMenuPanel.READ_ALOUD:
+                        readAloud(); break;
+                    case com.yuegchat.app.ui.ChatMenuPanel.SCREENSHOT:
+                        screenshotChat(); break;
+                    default: break;
+                }
+            }
+        });
+    }
+
+    private void exitMultiSelectIfNeeded() {
+        if (multiSelect) exitMultiSelect();
+    }
+
+    /** 删除本机记录（多选批量与单条共用，删除前已登记行链合法变更） */
+    private int deleteRows(java.util.List<Long> ids) {
+        int n = 0;
+        try {
+            android.database.sqlite.SQLiteDatabase db =
+                    DatabaseHelper.getInstance(this).getWritableDatabase();
+            for (Long id : ids) {
+                db.delete("messages", "id=?", new String[]{String.valueOf(id)});
+                db.delete("message_meta", "row_id=?", new String[]{String.valueOf(id)});
+                n++;
+            }
+        } catch (Throwable ignored) {}
+        UiKit.toast(this, "已删除 " + n + " 条本机记录");
+        return n;
+    }
+
+    /** 2.0.6：消息提醒（QQ 式「提醒」），落会话标记，不弹系统通知权限 */
+    /** 2.0.6：QQ 式「请勿打扰」会话开关，顶部状态与聊天信息页共用偏好 */
+    private boolean dndOn() {
+        try { return getSharedPreferences("yuegchat_dnd", MODE_PRIVATE)
+                .getBoolean(friendId, false); } catch (Throwable t) { return false; }
+    }
+
+    private void toggleDnd() {
+        try {
+            boolean on = !dndOn();
+            getSharedPreferences("yuegchat_dnd", MODE_PRIVATE).edit()
+                    .putBoolean(friendId, on).apply();
+            com.yuegchat.app.yec.YecUiContract.noteAction("dnd");
+            UiKit.toast(this, on ? "已开启请勿打扰" : "已关闭请勿打扰");
+            if (statusView != null)
+                statusView.setText(on ? "请勿打扰 ›" : "在线");
+            refreshTitle();
+        } catch (Throwable t) { UiKit.toast(this, "切换失败"); }
+    }
+
+    private void setMessageReminder(long rowId) {
+        try {
+            getSharedPreferences("yuegchat_reminders", MODE_PRIVATE).edit()
+                    .putLong("row_" + rowId, System.currentTimeMillis() + 3600000L).apply();
+            com.yuegchat.app.yec.YecUiContract.noteAction("remind");
+            UiKit.toast(this, "已设置提醒（1 小时内关注此条）");
+        } catch (Throwable t) { UiKit.toast(this, "提醒设置失败"); }
+    }
+
+    /** 2.0.6：QQ 式「连续朗读」，用系统 TTS 朗读当前会话最近文本 */
+    private android.speech.tts.TextToSpeech tts;
+    private void readAloud() {
+        try {
+            if (tts == null) tts = new android.speech.tts.TextToSpeech(this,
+                    new android.speech.tts.TextToSpeech.OnInitListener() {
+                @Override public void onInit(int status) { speakRecent(); }
+            });
+            else speakRecent();
+        } catch (Throwable t) { UiKit.toast(this, "朗读不可用"); }
+    }
+
+    private void speakRecent() {
+        if (tts == null) return;
+        try {
+            StringBuilder b = new StringBuilder();
+            android.database.Cursor c = DatabaseHelper.getInstance(this)
+                    .getReadableDatabase().rawQuery(
+                            "SELECT content FROM messages ORDER BY id DESC LIMIT 10", null);
+            java.util.List<String> lines = new java.util.ArrayList<String>();
+            while (c != null && c.moveToNext()) lines.add(0, c.getString(0));
+            if (c != null) c.close();
+            for (String l : lines) {
+                String t = com.yuegchat.app.utils.MessageCodec.decodeForChat(l, friendId);
+                if (!t.startsWith("[") && !t.startsWith("YEC")) b.append(t).append("。");
+            }
+            String text = b.toString();
+            if (text.isEmpty()) { UiKit.toast(this, "暂无可朗读的文本消息"); return; }
+            tts.speak(text.length() > 500 ? text.substring(0, 500) : text,
+                    android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "chat-read-aloud");
+            com.yuegchat.app.yec.YecUiContract.noteAction("read-aloud");
+            UiKit.toast(this, "正在连续朗读最近 10 条");
+        } catch (Throwable t) { UiKit.toast(this, "朗读失败"); }
+    }
+
+    /** 2.0.6：QQ 式「截图」，把消息区绘成位图存入系统相册 */
+    private void screenshotChat() {
+        try {
+            if (msgLayout == null || msgLayout.getWidth() <= 0) {
+                UiKit.toast(this, "画面尚未就绪"); return;
+            }
+            android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(
+                    msgLayout.getWidth(), Math.min(msgLayout.getHeight(), 6000),
+                    android.graphics.Bitmap.Config.ARGB_8888);
+            android.graphics.Canvas cv = new android.graphics.Canvas(b);
+            cv.drawColor(UiKit.C_0A0E17);
+            msgLayout.draw(cv);
+            String title = "YUegChat_" + System.currentTimeMillis();
+            android.content.ContentResolver cr = getContentResolver();
+            String url = android.provider.MediaStore.Images.Media.insertImage(cr, b, title, "聊天截图");
+            if (url == null) throw new Exception("insertImage");
+            UiKit.toast(this, "截图已保存到相册");
+            com.yuegchat.app.yec.YecUiContract.noteAction("screenshot");
+        } catch (Throwable t) { UiKit.toast(this, "截图失败（需存储权限）"); }
     }
 
     /**

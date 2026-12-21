@@ -38,7 +38,7 @@ public class SelfCheckActivity extends BaseActivity {
         run();
         box.addView(UiKit.primaryButton(SelfCheckActivity.this, "复制自检报告", new View.OnClickListener() {
             @Override public void onClick(View v) {
-                StringBuilder sb = new StringBuilder("YUegChat 架构自检 · 2.0.5\n\n");
+                StringBuilder sb = new StringBuilder("YUegChat 架构自检 · 2.0.6\n\n");
                 for (String l : lines) sb.append(l).append('\n');
                 UiKit.copy(SelfCheckActivity.this, "自检报告", sb.toString());
             }
@@ -938,13 +938,33 @@ public class SelfCheckActivity extends BaseActivity {
         safe("yec-205-systems", new Runnable() { @Override public void run() {
             check("2.0.5 两系统联动与组件齐备",
                     versionPairConsistent()
-                    && com.yuegchat.app.yec.YecRuntime.get().installDetail()
-                            .contains("/27 组件")
+                    && com.yuegchat.app.yec.YecRuntime.get().installedCount()
+                            == com.yuegchat.app.yec.YecRuntime.TOTAL_COMPONENTS
                     && com.yuegchat.app.yushield.YuShield.selfTest()
                     && com.yuegchat.app.voip.VoipCallKey.selfTest(),
                     "YEC 加密内核 + YU盾 环境防护 + Rust 原生核心 · "
                     + com.yuegchat.app.yec.YecRuntime.get().installDetail()
                     + " · 第 27 组件 VoipCallKey 通话密钥协商 · YU盾 报告含密钥与音频链路联动");
+        }});
+        safe("yec-206-contract", new Runnable() { @Override public void run() {
+            check("2.0.6 组件契约统一（图一/图二异常根治）",
+                    com.yuegchat.app.yec.YecRuntime.get().installedCount()
+                            == com.yuegchat.app.yec.YecRuntime.TOTAL_COMPONENTS
+                    && com.yuegchat.app.yec.YecLifecycleContract.selfTest()
+                    && com.yuegchat.app.yec.YecFirstLaunchGate.selfTest(),
+                    com.yuegchat.app.yec.YecRuntime.get().installDetail()
+                    + " · 总数契约常量替代字符串猜数 · 高频路径重活护栏"
+                    + " · 后续版本违反即静态审计失败（回答 2.0.2 修好后为何回归）");
+        }});
+        safe("yec-206-dbchain", new Runnable() { @Override public void run() {
+            check("2.0.6 本地 SQL 与其它数据库行链防篡改（YEC × YU盾）",
+                    com.yuegchat.app.yec.YecDbChain.selfTest()
+                    && com.yuegchat.app.yushield.YuShield.selfTest(),
+                    com.yuegchat.app.yec.YecDbChain.statusOf()
+                    + " · " + com.yuegchat.app.yec.YecDbChain.verdict()
+                    + (com.yuegchat.app.yec.YecDbChain.violated(SelfCheckActivity.this) ? " ⚠ " : "")
+                    + (com.yuegchat.app.yec.YecDbChain.violated(SelfCheckActivity.this)
+                            ? com.yuegchat.app.yec.YecDbChain.lastDetail() : ""));
         }});
         safe("yec-205-keychain", new Runnable() { @Override public void run() {
             check("2.0.5 通话密钥协商与音频链路（无声根治）",
@@ -1003,8 +1023,8 @@ public class SelfCheckActivity extends BaseActivity {
         safe("yec-204-systems", new Runnable() { @Override public void run() {
             check("2.0.4 两系统联动与组件齐备",
                     versionPairConsistent()
-                    && com.yuegchat.app.yec.YecRuntime.get().installDetail()
-                            .contains("/26 组件")
+                    && com.yuegchat.app.yec.YecRuntime.get().installedCount()
+                            == com.yuegchat.app.yec.YecRuntime.TOTAL_COMPONENTS
                     && com.yuegchat.app.yushield.YuShield.selfTest(),
                     com.yuegchat.app.yec.Yec.VERSION + " · "
                     + com.yuegchat.app.yushield.YuShield.VERSION + " · "
@@ -1025,8 +1045,8 @@ public class SelfCheckActivity extends BaseActivity {
         safe("yec-203-systems", new Runnable() { @Override public void run() {
             check("2.0.3 两系统联动与组件齐备",
                     versionPairConsistent()
-                    && com.yuegchat.app.yec.YecRuntime.get().installDetail()
-                            .contains("/26 组件")
+                    && com.yuegchat.app.yec.YecRuntime.get().installedCount()
+                            == com.yuegchat.app.yec.YecRuntime.TOTAL_COMPONENTS
                     && com.yuegchat.app.yec.YecRuntime.get().installDetail()
                             .contains("ready=true")
                     && com.yuegchat.app.yushield.YuShield.selfTest()

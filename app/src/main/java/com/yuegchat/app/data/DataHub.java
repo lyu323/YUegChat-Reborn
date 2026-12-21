@@ -282,6 +282,9 @@ public final class DataHub {
     }
 
     public void clearChat(String peer) {
+        // 2.0.6：清空是本机合法删除，先登记 YEC 行链合法变更窗口，避免误判 root 篡改
+        try { com.yuegchat.app.yec.YecDbChain.noteWrite(ctx, "清空聊天记录"); }
+        catch (Throwable ignored) {}
         try {
             db.getWritableDatabase().delete("messages",
                     "(sender_id=? AND receiver_id=?) OR (sender_id=? AND receiver_id=?)",

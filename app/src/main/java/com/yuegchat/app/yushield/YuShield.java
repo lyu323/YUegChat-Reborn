@@ -30,7 +30,7 @@ import java.util.List;
  */
 public final class YuShield {
 
-    public static final String VERSION = "YUS/2.0.5";
+    public static final String VERSION = "YUS/2.0.6";
 
     private static final YuShield I = new YuShield();
     public static YuShield get() { return I; }
@@ -176,6 +176,18 @@ public final class YuShield {
                         + com.yuegchat.app.yec.YecRootProbe.comboThreshold(),
                         YuShieldPolicy.W_BACKEND,
                         com.yuegchat.app.yec.YecRootProbe.result().rooted));
+            } catch (Throwable ignored) {}
+            try {
+                // 2.0.6：本地数据库行链防篡改（root 设备越权改库显式告警）
+                boolean bad = com.yuegchat.app.yec.YecDbChain.violated(c);
+                out.add(new YuShieldReport.Item(
+                        bad ? "⚠ 本地数据库行链完整性异常（疑似 root 越权篡改）"
+                            : "YEC 本地数据库行链完整性",
+                        com.yuegchat.app.yec.YecDbChain.statusOf()
+                        + " · " + com.yuegchat.app.yec.YecDbChain.verdict()
+                        + " · " + com.yuegchat.app.yec.YecLifecycleContract.statusOf()
+                        + (bad ? "\n" + com.yuegchat.app.yec.YecDbChain.lastDetail() : ""),
+                        YuShieldPolicy.W_BACKEND, bad));
             } catch (Throwable ignored) {}
             try {
                 // 2.0.5：通话密钥与音频链路联动（两个系统联合诊断）

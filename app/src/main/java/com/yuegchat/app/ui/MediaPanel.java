@@ -25,7 +25,9 @@ public final class MediaPanel {
 
     public static final int ALBUM = 1, CAMERA = 2, VIDEO = 3, FILE = 4,
             VOICE_CALL = 5, VIDEO_CALL = 6, LOCATION = 7, FILE_HUB = 8,
-            RED_PACK = 9, TRANSFER = 10, FAVORITE = 11, CLOUD = 12;
+            RED_PACK = 9, TRANSFER = 10, FAVORITE = 11, CLOUD = 12,
+            /** 2.0.6：对齐 QQ 加号面板（用户图六）新增屏幕分享 / 截图 / 提醒 / 勿扰 */
+            SCREEN_SHARE = 13, SCREENSHOT = 14, REMIND = 15, DND = 16;
 
     /** 1.0.52：第 4 列是分组，决定图标圆底与标签色（YEC UI 契约统一口径） */
     private static final String[][] ITEMS = {
@@ -35,6 +37,8 @@ public final class MediaPanel {
             {"📍", "位置", "LOCATION", "back"}, {"🗂", "文件传输", "FILE_HUB", "file"},
             {"🧧", "红包", "RED_PACK", "wallet"}, {"💸", "转账", "TRANSFER", "wallet"},
             {"⭐", "收藏", "FAVORITE", "favorite"}, {"☁", "云端数据", "CLOUD", "cloud"},
+            {"🖥", "屏幕分享", "SCREEN_SHARE", "video"}, {"▣", "截图", "SCREENSHOT", "file"},
+            {"🔔", "提醒", "REMIND", "voice"}, {"🌙", "请勿打扰", "DND", "back"},
     };
 
     public interface Action { void on(int action); }
@@ -72,8 +76,8 @@ public final class MediaPanel {
         root.addView(tip);
         root.addView(UiKit.divider(a));
 
-        // 3 行 × 4 列图标网格
-        for (int r = 0; r < 3; r++) {
+        // 2.0.6：4 行 × 4 列图标网格（QQ 式加号面板，含屏幕分享）
+        for (int r = 0; r < 4; r++) {
             LinearLayout row = new LinearLayout(a);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setPadding(0, UiKit.dp(a, 12), 0, UiKit.dp(a, 4));
@@ -115,6 +119,17 @@ public final class MediaPanel {
             }
             root.addView(row);
         }
+        // 2.0.6：QQ 式分页指示点（当前为单页 16 格）
+        LinearLayout dots = new LinearLayout(a);
+        dots.setOrientation(LinearLayout.HORIZONTAL);
+        dots.setGravity(Gravity.CENTER);
+        dots.setPadding(0, UiKit.dp(a, 10), 0, 0);
+        for (int i = 0; i < 2; i++) {
+            TextView dot = UiKit.text(a, "•", 12, i == 0 ? UiKit.TEXT_SUB : UiKit.TEXT_FAINT);
+            dot.setPadding(UiKit.dp(a, 4), 0, UiKit.dp(a, 4), 0);
+            dots.addView(dot);
+        }
+        root.addView(dots);
         d.setContentView(root);
         try {
             Window w = d.getWindow();
@@ -139,6 +154,10 @@ public final class MediaPanel {
         if ("VOICE_CALL".equals(k)) return VOICE_CALL;
         if ("VIDEO_CALL".equals(k)) return VIDEO_CALL;
         if ("LOCATION".equals(k)) return LOCATION;
+        if ("SCREEN_SHARE".equals(k)) return SCREEN_SHARE;
+        if ("SCREENSHOT".equals(k)) return SCREENSHOT;
+        if ("REMIND".equals(k)) return REMIND;
+        if ("DND".equals(k)) return DND;
         if ("FILE_HUB".equals(k)) return FILE_HUB;
         if ("RED_PACK".equals(k)) return RED_PACK;
         if ("TRANSFER".equals(k)) return TRANSFER;
