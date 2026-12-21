@@ -1,0 +1,2 @@
+-keep class com.yuegchat.app.** { *; }
+-dontwarn com.yuegchat.app.**

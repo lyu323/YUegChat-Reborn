@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1.0.26：下拉菜单行改回图二霓虹配色（青色线性图标 + 亮字 + 灰副标题 + 青箭头） -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="horizontal" android:gravity="center_vertical"
+    android:paddingLeft="13dp" android:paddingRight="13dp"
+    android:paddingTop="7dp" android:paddingBottom="7dp"
+    android:background="?android:attr/selectableItemBackground">
+    <ImageView android:id="@+id/menu_icon" android:layout_width="20dp" android:layout_height="20dp"
+        android:scaleType="fitCenter"/>
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+        android:layout_weight="1" android:orientation="vertical"
+        android:paddingLeft="11dp" android:paddingRight="6dp">
+        <TextView android:id="@+id/menu_title" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:textSize="14sp"
+            android:textColor="#FFF8FBFF"/>
+        <TextView android:id="@+id/menu_sub" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:textSize="10sp"
+            android:textColor="#FFB3C0D8" android:paddingTop="1dp"
+            android:singleLine="true" android:ellipsize="end"/>
+    </LinearLayout>
+    <ImageView android:id="@+id/menu_chevron" android:layout_width="12dp"
+        android:layout_height="12dp" android:scaleType="fitCenter"/>
+</LinearLayout>

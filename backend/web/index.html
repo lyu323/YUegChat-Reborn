@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YUegChat · 局域网消息中心</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="glow"></div>
+<header class="top">
+  <div class="brand"><span class="dot"></span><b>YUegChat</b><span class="sub">局域网消息中心</span></div>
+  <div class="right">
+    <span id="ver" class="badge">…</span>
+    <span id="state" class="badge ok">连接中</span>
+    <label class="sw"><input type="checkbox" id="auto" checked> 自动刷新</label>
+  </div>
+</header>
+
+<main>
+  <section class="cards" id="cards">
+    <div class="card"><div class="k">运行时间</div><div class="v" id="c-uptime">—</div><div class="d">服务进程</div></div>
+    <div class="card"><div class="k">在线设备</div><div class="v" id="c-live">—</div><div class="d" id="c-known">已注册 —</div></div>
+    <div class="card"><div class="k">消息总数</div><div class="v" id="c-total">—</div><div class="d" id="c-pending">待投递 —</div></div>
+    <div class="card"><div class="k">投递成功</div><div class="v" id="c-ok">—</div><div class="d" id="c-fail">失败 —</div></div>
+  </section>
+
+  <section class="panel">
+    <div class="ph"><h2>实时速率</h2><span class="hint">最近 60 秒消息分布 · 5 秒粒度估算</span></div>
+    <canvas id="chart" height="120"></canvas>
+    <div class="legend"><span class="sw-dot cyan"></span>明文/信封 <span class="sw-dot purple"></span>加密消息 <span class="sw-dot gray"></span>平均延迟 <b id="c-lat">—</b></div>
+  </section>
+
+  <div class="grid">
+    <section class="panel">
+      <div class="ph"><h2>在线设备</h2><span class="hint" id="peer-count">—</span></div>
+      <div id="peers" class="list"></div>
+    </section>
+    <section class="panel">
+      <div class="ph"><h2>发送消息</h2><span class="hint">经后端转发到在线设备 / 离线队列</span></div>
+      <div class="form">
+        <input id="f-from" placeholder="本机账号（如 ygAAAAAAAAAAAA）" value="web-console">
+        <input id="f-name" placeholder="显示名称" value="网站控制台">
+        <input id="f-to" placeholder="目标账号（留空 = 广播）">
+        <textarea id="f-text" rows="3" placeholder="消息内容；YG2: / SECURE2: 密文原样透传不解密"></textarea>
+        <div class="row"><button id="send" class="btn primary">发送</button><span id="send-tip" class="tip"></span></div>
+      </div>
+    </section>
+  </div>
+
+  <section class="panel">
+    <div class="ph"><h2>消息流</h2><span class="hint">最新 50 条 · 密文只显示前缀与长度</span></div>
+    <div id="msgs" class="msgs"></div>
+  </section>
+
+  <div class="grid">
+    <section class="panel">
+      <div class="ph"><h2>运行日志</h2><span class="hint">环形缓冲 · 不打印密文正文</span></div>
+      <pre id="log" class="log"></pre>
+    </section>
+    <section class="panel">
+      <div class="ph"><h2>服务配置</h2><span class="hint">对接 App「联网服务」页</span></div>
+      <div class="kv"><span>HTTP 接口</span><b id="cfg-http">—</b></div>
+      <div class="kv"><span>TCP 行协议</span><b id="cfg-tcp">—</b></div>
+      <div class="kv"><span>鉴权</span><b id="cfg-auth">—</b></div>
+      <div class="kv"><span>离线队列 TTL</span><b id="cfg-ttl">—</b></div>
+      <div class="form tight">
+        <input id="ttl" type="number" min="60" placeholder="TTL（秒）">
+        <div class="row"><button id="save-ttl" class="btn">保存 TTL</button><span id="ttl-tip" class="tip"></span></div>
+      </div>
+      <p class="note">App 侧：远端投递填 <code>本机IP:47832</code>，TCP 客户端连 <code>本机IP:47833</code>；局域网 UDP 47831 与蓝牙 RFCOMM 由 App 直连，不经此服务。</p>
+    </section>
+  </div>
+  <footer>YUegChat 本地版 · 数据只存本机 · 密文端到端不解密</footer>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

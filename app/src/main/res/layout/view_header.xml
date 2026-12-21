@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="vertical" android:background="@drawable/bg_header"
+    android:paddingLeft="18dp" android:paddingRight="18dp" android:paddingTop="20dp"
+    android:paddingBottom="20dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="center_vertical">
+        <LinearLayout android:id="@+id/header_back" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:orientation="horizontal"
+            android:gravity="center_vertical">
+            <ImageView android:id="@+id/header_back_icon" android:layout_width="16dp"
+                android:layout_height="16dp" android:scaleType="fitCenter"/>
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="返回" android:textSize="14sp" android:paddingLeft="4dp"
+                android:textColor="#FF00D8C6"/>
+        </LinearLayout>
+        <TextView android:id="@+id/header_title" android:layout_width="0dp"
+            android:layout_height="wrap_content" android:layout_weight="1" android:paddingLeft="14dp"
+            android:textSize="21sp" android:textStyle="bold" android:textColor="#FFF8FBFF"/>
+        <ImageView android:id="@+id/header_icon" android:layout_width="22dp"
+            android:layout_height="22dp" android:scaleType="fitCenter"/>
+    </LinearLayout>
+    <TextView android:id="@+id/header_sub" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:textSize="12sp" android:paddingTop="8dp"
+        android:textColor="#FF868FB8"/>
+</LinearLayout>

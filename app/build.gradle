@@ -1,0 +1,38 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'com.yuegchat.app'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'com.yuegchat.app'
+        minSdk 21
+        targetSdk 30
+        versionCode 60
+        versionName '2.0.0'
+    }
+    signingConfigs {
+        release {
+            storeFile file('../signing/yuegchat.jks')
+            storePassword 'navhub2026'
+            keyAlias 'navhub'
+            keyPassword 'navhub2026'
+            enableV3Signing true
+        }
+    }
+    buildTypes {
+        release { signingConfig signingConfigs.release; minifyEnabled false }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
+    lint { abortOnError false; checkReleaseBuilds false }
+    // 1.0.54：native lib 以压缩形式入包并在安装时解出，规避 16KB 页设备
+    // 对 APK 内未压缩 .so 的对齐要求（与 Rust 侧 16KB ELF 对齐双保险）
+    packagingOptions { jniLibs { useLegacyPackaging true } }
+}
+dependencies {
+    implementation 'com.google.zxing:core:3.5.3'
+    implementation 'androidx.appcompat:appcompat:1.6.1'
+    implementation 'androidx.core:core:1.12.0'
+    implementation 'androidx.recyclerview:recyclerview:1.3.2'
+    implementation 'androidx.drawerlayout:drawerlayout:1.1.1'
+    implementation 'androidx.vectordrawable:vectordrawable:1.1.0'
+    implementation 'com.google.android.material:material:1.11.0'
+}

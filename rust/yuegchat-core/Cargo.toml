@@ -1,0 +1,18 @@
+[package]
+name = "yuegchat-core"
+version = "1.0.0"
+edition = "2021"
+description = "YUegChat Rust core: QR parsing, identity, dedupe, palette"
+
+[lib]
+name = "yuegchat_core"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+jni-sys = "0.3"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
+panic = "abort"

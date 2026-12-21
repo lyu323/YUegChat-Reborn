@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YUegChat · 云端数据中心</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="glow"></div>
+<header class="top">
+  <div class="brand"><span class="dot"></span><b>YUegChat</b><span class="sub">云端数据中心</span></div>
+  <div class="right"><span id="ver" class="badge">…</span><span id="state" class="badge ok">连接中</span>
+  <label class="sw"><input type="checkbox" id="auto" checked> 自动刷新</label></div>
+</header>
+<main>
+  <section class="cards" id="cards">
+    <div class="card"><div class="k">同步账号</div><div class="v" id="c-accounts">—</div><div class="d">已注册设备</div></div>
+    <div class="card"><div class="k">云端快照</div><div class="v" id="c-snaps">—</div><div class="d" id="c-recent">近 24 小时 —</div></div>
+    <div class="card"><div class="k">占用空间</div><div class="v" id="c-size">—</div><div class="d" id="c-max">每账号保留 —</div></div>
+    <div class="card"><div class="k">运行时间</div><div class="v" id="c-up">—</div><div class="d" id="c-auth">鉴权 —</div></div>
+  </section>
+
+  <section class="panel">
+    <div class="ph"><h2>近 7 日上传趋势</h2><span class="hint">每日快照份数</span></div>
+    <div class="bars" id="bars"></div><div class="bar-labels" id="bar-labels"></div>
+  </section>
+
+  <div class="grid">
+    <section class="panel">
+      <div class="ph"><h2>快照列表</h2><span class="hint" id="snap-count">—</span></div>
+      <div id="snaps" class="list"></div>
+    </section>
+    <section class="panel">
+      <div class="ph"><h2>快照详情</h2><span class="hint">点击左侧条目查看 · 服务端不解析业务字段</span></div>
+      <div id="detail" class="pre">选择一份快照查看内容…</div>
+      <div class="row" style="margin-top:12px">
+        <button id="dl" class="btn primary">下载 JSON</button>
+        <button id="del" class="btn">删除此快照</button>
+        <span id="act-tip" class="tip"></span>
+      </div>
+    </section>
+  </div>
+
+  <div class="grid">
+    <section class="panel">
+      <div class="ph"><h2>同步账号</h2><span class="hint">按最近上传排序</span></div>
+      <div id="accounts" class="list"></div>
+    </section>
+    <section class="panel">
+      <div class="ph"><h2>服务配置</h2><span class="hint">App「云端数据」页对接</span></div>
+      <div class="kv"><span>服务端口</span><b id="cfg-port">—</b></div>
+      <div class="kv"><span>每账号保留</span><b id="cfg-max">—</b></div>
+      <div class="kv"><span>鉴权</span><b id="cfg-auth">—</b></div>
+      <div class="form tight">
+        <input id="maxn" type="number" min="1" max="500" placeholder="每账号保留份数">
+        <div class="row"><button id="save" class="btn">保存</button><span id="save-tip" class="tip"></span></div>
+      </div>
+      <p class="note">App 侧：「云端数据」页把地址填为 <code>本机IP:47834</code>，点「上传备份」即可生成快照；「下载恢复」按最新快照合并回本机。快照默认不含聊天明文，密文一律不解密。</p>
+    </section>
+  </div>
+
+  <section class="panel">
+    <div class="ph"><h2>运行日志</h2><span class="hint">环形缓冲 · 不打印快照正文</span></div>
+    <pre id="log" class="log"></pre>
+  </section>
+  <footer>YUegChat 本地版 · 快照只存你自己的云端 · 不结算 · 不解密</footer>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

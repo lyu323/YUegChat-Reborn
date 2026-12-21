@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    android:versionCode="31" android:versionName="1.0.29-ui">
+    <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="30"/>
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- 1.0.55：恢复包可见性。targetSdk 30 在 Android 11+ 默认过滤其它应用，
+         旧版 getInstalledPackages 看不到 KernelSU/Magisk 管理器，是 root 漏检主因之一 -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <queries>
+        <package android:name="me.weishu.kernelsu" />
+        <package android:name="com.rifsxd.ksunext" />
+        <package android:name="com.sukisu.nova" />
+        <package android:name="com.sukisu.ultra" />
+        <package android:name="com.resukisu.resukisu" />
+        <package android:name="com.topjohnwu.magisk" />
+        <package android:name="io.github.vvb2060.magisk" />
+        <package android:name="com.dergoogler.mmagisk" />
+        <package android:name="eu.chainfire.supersu" />
+        <package android:name="me.bmax.apatch" />
+        <package android:name="df.root" />
+        <intent><action android:name="android.intent.action.MAIN" /></intent>
+    </queries>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <!-- 1.0.53：发送当前位置（无定位时如实回退近场地址，不伪造坐标） -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"/>
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"/>
+    <uses-permission android:name="android.permission.VIBRATE"/>
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"/>
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30"/>
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30"/>
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN"/>
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE"/>
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false"/>
+    <application android:theme="@style/Theme.MyApplication" android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round"
+        android:name="com.yuegchat.app.App" android:allowBackup="true" android:supportsRtl="true"
+        android:usesCleartextTraffic="true">
+        <activity android:theme="@style/Theme.Splash" android:name="com.yuegchat.app.SplashActivity" android:exported="true" android:noHistory="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+        <activity android:name="com.yuegchat.app.activities.LoginActivity" android:exported="false"/>
+        <activity android:name="com.yuegchat.app.activities.RegisterActivity" android:exported="false"/>
+        <activity android:name="com.yuegchat.app.activities.ForgotPasswordActivity" android:exported="false"/>
+        <activity android:name="com.yuegchat.app.activities.HomeActivity" android:exported="false"/>
+        <activity android:name="com.yuegchat.app.activities.ChatActivity" android:exported="false"/>
+        <activity android:name="com.yuegchat.app.ui.ChatInfoActivity" android:exported="false"/>
+        <activity android:name="com.yuegchat.app.activities.ProfileActivity" android:exported="false"/>
+        <activity android:name="com.yuegchat.app.activities.EditProfileActivity" android:exported="false"/>
+        <activity android:name="com.yuegchat.app.activities.AddFriendActivity" android:exported="false"/>
+        <activity android:name="com.yuegchat.app.activities.FriendListActivity" android:exported="false"/>
+        <activity android:name="com.yuegchat.app.activities.MomentsActivity" android:exported="false"/>
+        <activity android:name="com.yuegchat.app.activities.PostMomentActivity" android:exported="false"/>
+        <activity android:name="com.yuegchat.app.activities.BackupRestoreActivity" android:exported="false"/>
+        <activity android:name="com.yuegchat.app.activities.QRLoginActivity" android:exported="false"/>
+        <activity android:name="com.yuegchat.app.activities.ScanQRActivity" android:exported="false"/>
+        <activity android:name="com.yuegchat.app.activities.CameraScanActivity" android:exported="false"/>
+        <activity android:name="com.yuegchat.app.activities.AccountSettingsActivity" android:exported="false"/>
+        <activity android:name="com.yuegchat.app.ui.SettingsActivity" android:exported="false"/>
+        <activity android:name="com.yuegchat.app.ui.QRCenterActivity" android:exported="false"/>
+        <activity android:name="com.yuegchat.app.ui.NearbyActivity" android:exported="false"/>
+        <activity android:name="com.yuegchat.app.ui.NetworkActivity" android:exported="false"/>
+        <activity android:name="com.yuegchat.app.ui.MemberCenterActivity" android:exported="false"/>
+        <activity android:name="com.yuegchat.app.ui.GroupCenterActivity" android:exported="false"/>
+        <activity android:name="com.yuegchat.app.ui.GroupChatActivity" android:exported="false"/>
+        <activity android:name="com.yuegchat.app.ui.CommunityTopicActivity" android:exported="false"/>
+        <activity android:name="com.yuegchat.app.ui.PayCodeActivity" android:exported="false"/>
+        <activity android:name="com.yuegchat.app.ui.PaymentCodeActivity" android:exported="false"/>
+        <activity android:name="com.yuegchat.app.ui.MediaViewerActivity" android:exported="false"/>
+        <activity android:name="com.yuegchat.app.ui.WalletActivity" android:exported="false"/>
+        <activity android:name="com.yuegchat.app.ui.CloudDataActivity" android:exported="false"/>
+        <activity android:name="com.yuegchat.app.ui.SecurityCenterActivity" android:exported="false"/>
+        <activity android:name="com.yuegchat.app.ui.KeyExchangeActivity" android:exported="false"/>
+        <activity android:name="com.yuegchat.app.ui.FileTransferActivity" android:exported="false"/>
+        <activity android:name="com.yuegchat.app.ui.InviteActivity" android:exported="false"/>
+        <activity android:name="com.yuegchat.app.ui.SecureCallActivity" android:exported="false"/>
+        <activity android:name="com.yuegchat.app.voip.VoipCallActivity" android:exported="false"/>
+        <activity android:name="com.yuegchat.app.ui.CollectionActivity" android:exported="false"/>
+        <activity android:name="com.yuegchat.app.ui.CommunicationHubActivity" android:exported="false"/>
+        <activity android:name="com.yuegchat.app.activities.UserProfileActivity" android:exported="false"/>
+        <service android:name="com.yuegchat.app.utils.NotificationService" android:exported="false"/>
+        <activity android:name="com.yuegchat.app.yushield.YuShieldActivity" android:exported="false"/>
+        <activity android:name="com.yuegchat.app.ui.SelfCheckActivity" android:exported="false" android:label="架构自检"/>
+            <!-- 1.0.42：YEC 媒体管线只读共享私有文件（不导出、临时授权） -->
+        <provider android:name="androidx.core.content.FileProvider"
+            android:authorities="com.yuegchat.app.yecmedia"
+            android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/yec_media_paths"/>
+        </provider>
+</application>
+</manifest>

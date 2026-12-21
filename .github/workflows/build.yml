@@ -1,0 +1,547 @@
+name: build-new-app
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - name: 安装 SDK 与 Gradle
+        run: |
+          set -e
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          ls "$ANDROID_HOME/platforms" | tail -5
+          ls "$ANDROID_HOME/build-tools" | tail -5
+          sdkmanager --install "platforms;android-34" "build-tools;34.0.0" >/dev/null 2>&1 || true
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          curl -sSL --retry 3 -o /tmp/gradle.zip https://services.gradle.org/distributions/gradle-8.2-bin.zip
+          unzip -q /tmp/gradle.zip -d /opt
+          echo "GRADLE=/opt/gradle-8.2/bin/gradle" >> $GITHUB_ENV
+          /opt/gradle-8.2/bin/gradle --version | head -8
+      - name: 编译 Rust 核心层（宿主机自检 + 4 ABI 交叉编译）
+        run: |
+          set -o pipefail
+          {
+          set -e
+          rustc --version && cargo --version
+          cd rust/yuegchat-core
+          cargo test --release
+          NDK="${ANDROID_NDK_LATEST_HOME:-$ANDROID_HOME/ndk/26.3.11579264}"
+          echo "NDK=$NDK"
+          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
+          TC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TC/aarch64-linux-android21-clang"
+          export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER="$TC/armv7a-linux-androideabi21-clang"
+          export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$TC/x86_64-linux-android21-clang"
+          export CARGO_TARGET_I686_LINUX_ANDROID_LINKER="$TC/i686-linux-android21-clang"
+          for pair in aarch64-linux-android:arm64-v8a armv7-linux-androideabi:armeabi-v7a x86_64-linux-android:x86_64 i686-linux-android:x86; do
+            target="${pair%%:*}"; abi="${pair##*:}"
+            cargo build --release --target "$target"
+            mkdir -p "../../app/src/main/jniLibs/$abi"
+            cp "target/$target/release/libyuegchat_core.so" "../../app/src/main/jniLibs/$abi/"
+          done
+          ls -l ../../app/src/main/jniLibs/*/
+          echo "== 16KB 页对齐校验（Android 15+/16/17 兼容） =="
+          "$TC/llvm-readelf" -l ../../app/src/main/jniLibs/arm64-v8a/libyuegchat_core.so | grep -E "LOAD|Align"
+          "$TC/llvm-readelf" -l ../../app/src/main/jniLibs/arm64-v8a/libyuegchat_core.so | grep -q "0x4000" \
+            && echo "ELF LOAD 段 16KB 对齐 OK" || { echo "ELF 未按 16KB 对齐"; exit 1; }
+          echo "== 后端 Rust 单文件编译检查（含内嵌网站） =="
+          rustc -O ../../backend/server.rs -o /tmp/yuegchat-backend-rs && echo "backend/server.rs 编译通过"
+          echo "== 后端网站与接口自检 =="
+          python3 ../../backend/test_backend.py
+          echo "== 云端数据后端自检（含网站） =="
+          python3 ../../backend/test_cloud.py
+          } 2>&1 | tee rust-build.log
+
+      - name: 从源码编译全新 APK
+        run: |
+          set -e
+          $GRADLE assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log
+          echo "== 产物 =="
+          ls -l app/build/outputs/apk/release/
+          cp app/build/outputs/apk/release/app-release.apk YUegChat-全新版.apk
+          sha256sum YUegChat-全新版.apk || true
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose YUegChat-全新版.apk || true
+          "$ANDROID_HOME/build-tools/34.0.0/aapt2" dump badging YUegChat-全新版.apk | head -4 || true
+          test -s YUegChat-全新版.apk
+      - name: YEC 静态审计（防回归）
+        run: python3 tools/yec_audit.py
+
+      - name: 自查
+        run: |
+          set -e
+          python3 - <<'PY'
+          import zipfile,hashlib,os
+          p='YUegChat-全新版.apk'; z=zipfile.ZipFile(p)
+          names=z.namelist()
+          assert 'classes.dex' in names
+          d=z.read('classes.dex')
+          for s in [b'yuegchat.huanyu1823.asia',b'smtp.qq.com',b'3013884522@qq.com',b'hhladujqovzvdfih']:
+              assert s not in d, s
+          sos=[n for n in names if n.startswith('lib/') and n.endswith('libyuegchat_core.so')]
+          assert len(sos)==4, 'Rust .so ABI 缺失: %s'%sos
+          print('Rust .so',sos)
+          # AAPT 会把 res/xml 编译成短名，按内容找 FileProvider 路径配置
+          paths_ok = any('yec_media'.encode('utf-16le') in z.read(n) or b'yec_media' in z.read(n)
+                         for n in names if n.startswith('res/') and n.endswith('.xml'))
+          assert paths_ok, 'YEC 媒体 FileProvider 路径配置缺失'
+          mf = z.read('AndroidManifest.xml')
+          auth = 'com.yuegchat.app.yecmedia'
+          assert auth.encode() in mf or auth.encode('utf-16le') in mf, 'FileProvider authority 缺失'
+          mf = z.read('AndroidManifest.xml')
+          assert b'QUERY_ALL_PACKAGES' in mf or 'QUERY_ALL_PACKAGES'.encode('utf-16le') in mf, \
+              'Android 11+ 包可见性权限缺失（root 漏检）'
+          print('包可见性 QUERY_ALL_PACKAGES 就位')
+          print('YEC 媒体 FileProvider 配置就位')
+          print('dex',len(d),'bytes, 类条目数',len(names),'外发常量残留 0')
+          for s in [b'Lcom/yuegchat/app/core/IconStamp;', b'chevron', b'matchStrict', b'account_stable_v2',
+                    b'Lcom/yuegchat/app/net/TransportHub;', b'Lcom/yuegchat/app/utils/QRIntent;',
+                    b'incomingGroup', b'readableAdd', b'bubble_peer', b'QRCodeWriter',
+                    b'ErrorCorrectionLevel', b'Lcom/yuegchat/app/utils/QRCodeGenerator;',
+                    b'Lcom/yuegchat/app/core/RustCore;', b'yuegchat_core',
+                    b'Lcom/yuegchat/app/ui/CyberDialog;', b'dialog_card',
+                    b'Lcom/yuegchat/app/core/Nav;', b'Lcom/yuegchat/app/core/FrameGuard;',
+                    b'YG2:', b'SECURE2:', b'AES/GCM/NoPadding', b'2.0.0', b'Lcom/yuegchat/app/ui/CyberBuilder;', b'deliverySummary', b'Lcom/yuegchat/app/ui/WalletActivity;', b'Lcom/yuegchat/app/ui/CloudDataActivity;', b'Lcom/yuegchat/app/net/CloudSync;', b'YUEGPAY:', b'SECURE3:', b'Lcom/yuegchat/app/core/MainLooperGuard;', b'Lcom/yuegchat/app/ui/SecurityCenterActivity;', b'Lcom/yuegchat/app/utils/MessageCipher;', b'Lcom/yuegchat/app/utils/YuegKeyExchange;', b'Lcom/yuegchat/app/utils/AppLock;', b'Lcom/yuegchat/app/utils/WalletSecurity;', b'Lcom/yuegchat/app/core/StartupGuard;', b'Lcom/yuegchat/app/ui/KeyExchangeActivity;', b'YUEGPAY2:', b'YUEGXPK:', b'x25519SharedNative', b'Lcom/yuegchat/app/ui/QuickMenuDialog;', b'popup_menu_bg', b'view_quick_menu_item',
+                    b'Lcom/yuegchat/app/core/ProtocolPolicy;', b'Lcom/yuegchat/app/net/OfflineQueue;',
+                    b'Lcom/yuegchat/app/net/PeerDirectory;', b'Lcom/yuegchat/app/net/RelayRouter;',
+                    b'Lcom/yuegchat/app/utils/RatchetSession;', b'Lcom/yuegchat/app/utils/GroupEpoch;',
+                    b'Lcom/yuegchat/app/cap/CapabilityPolicy;', b'ratchetStepNative', b'groupEpochKeyNative',
+                    b'popup_menu_bg', b'popup_top_line', b'view_quick_menu_item',
+                    '青柠黄'.encode(), '玫瑰金'.encode(),
+                    '深空紫'.encode(), '烈焰红'.encode(), b'scaleTree', b'rearm', b'rearmed', b'forceRearm',
+                    '退出路径守护'.encode(), '联系人'.encode(), '特别关心'.encode(), '我的好友'.encode(),
+                    b'showContactSearch', b'Nav.logout',
+                    b'Lcom/yuegchat/app/core/UiEngine;',
+                    b'R$id', '我的资料'.encode(), '系统设置'.encode(),
+                    b'applyThemeIfNeeded', b'lastAccent', b'lastSelection', b'flipCamera',
+                    b'chipRow', b'GridScanView', b'startScan', b'torchOn',
+                    '添加我为朋友'.encode(), '更多二维码服务'.encode(), '面对面'.encode(),
+                    '恢复默认'.encode(), '换个样式'.encode(), '换风格'.encode(),
+                    '我的二维码'.encode(), '轻触照亮'.encode(),
+                    b'YUEGVOIP1:', b'Lcom/yuegchat/app/voip/VoipSignaling;',
+                    b'Lcom/yuegchat/app/voip/VoipManager;', b'Lcom/yuegchat/app/voip/VoipAudioEngine;',
+                    b'Lcom/yuegchat/app/voip/VoipCallActivity;', b'AUDIO_PORT', b'sealFrame',
+                    '加密语音通话'.encode(), '端到端加密'.encode(), '呼叫超时'.encode(),
+                    b'Lcom/yuegchat/app/arch/ArchRepository;', b'Lcom/yuegchat/app/arch/ArchBus;',
+                    b'Lcom/yuegchat/app/arch/ArchRegistry;', b'Lcom/yuegchat/app/arch/mvc/MvcController;',
+                    b'Lcom/yuegchat/app/arch/mvp/SettingsPresenter;', b'Lcom/yuegchat/app/arch/mvvm/LiveState;',
+                    b'Lcom/yuegchat/app/arch/mvvm/PayCodeViewModel;',
+                    b'onTouch', b'dispatchTouchEvent', b'row_value_', b'Tokens',
+                    'MVC / MVP / MVVM 融合'.encode(), '动态时钟已移除 · 帧调度保留'.encode(), '成长值'.encode(),
+                    b'YEC1:', b'YEC1PAY:', b'YEC1I:', b'YEC1N:', b'YEC/2.0.0', b'Lcom/yuegchat/app/yec/Yec;',
+                    b'Lcom/yuegchat/app/yec/YecCipher;', b'Lcom/yuegchat/app/yec/YecBus;',
+                    b'Lcom/yuegchat/app/yec/YecDispatcher;', b'Lcom/yuegchat/app/yec/YecStore;',
+                    b'Lcom/yuegchat/app/yec/YecGuard;', b'Lcom/yuegchat/app/yec/YecSession;',
+                    b'epochSecret', b'initialChain', b'payCode3', b'parseYecPayCode',
+                    b'moveTaskToBack', b'exitPrevented', b'authorizeOutgoing',
+                    'YEC/1 自研加密系统'.encode(), 'YEC 高精密架构流水线'.encode(),
+                    '钱包账务一致性'.encode(), 'YEC 不退出契约'.encode(),
+                    b'YEC1V:', b'YEC/2.0.0', b'yecAuto', b'yecTopicCount', b'coverage',
+                    b'reconcileIfNeeded', b'repairNow', b'wallet_points_log', b'logPoints',
+                    b'updateRowValue', b'softRefresh', b'frameAad', b'commitQuiet', b'topicOf',
+                    b'VAULT_PREFIX', b'vaultOpen', b'decodeVault', b'yecRequest',
+                    'YEC 全局覆盖'.encode(), '钱包账务对账与修复'.encode(),
+                    '账务自检与修复'.encode(), '预算 3/帧'.encode(),
+                    b'Lcom/yuegchat/app/yec/YecArch;', b'Lcom/yuegchat/app/yec/YecIm;',
+                    b'Lcom/yuegchat/app/yec/YecDiscovery;', b'Lcom/yuegchat/app/yec/YecCrypto;',
+                    b'Lcom/yuegchat/app/yec/YecDiscovery$Peer;',
+                    b'Lcom/yuegchat/app/arch/mvc/MvcController;',
+                    b'Lcom/yuegchat/app/arch/mvp/MvpPresenter;',
+                    b'Lcom/yuegchat/app/arch/mvvm/ArchViewModel;',
+                    b'identitySeal', b'identityOpen', b'nearSeal', b'nearOpen',
+                    b'imSeal', b'imOpen', b'accountFingerprint', b'sealWithPurpose',
+                    b'openWithPurpose', b'autoDetect', b'autoSend', b'sendTo',
+                    b'guardIntent', b'safeFinish', b'auditTrail', b'noteExitAttempt',
+                    b'resumeLoop', b'inbound', b'outbound', b'onArchVersion',
+                    '自动发现与发送'.encode(), '附近的人和设备账号（自动检测）'.encode(),
+                    '一键自动检测'.encode(), '自动发送给全部账号'.encode(),
+                    'YEC 全栈自检（加密/架构/IM/发现）'.encode(),
+                    'MVC/MVP/MVVM 与 IM 并入 YEC'.encode(),
+                    '自动检测附近的人和设备账号'.encode(),
+                    '不退出契约：意图守卫与审计'.encode(),
+                    'YEC 自动发现'.encode(), 'YEC 架构总线'.encode(), 'YEC IM 层'.encode(),
+                    'YEC 加密门面'.encode(), 'YEC1I 身份信封往返'.encode(),
+                    'YEC1N 近场认证往返'.encode(), 'IM 域信封往返'.encode(),
+                    'CLEAR_TASK 拦截'.encode(), '附近账号'.encode(),
+                    b'Lcom/yuegchat/app/yec/YecRuntime;', b'Lcom/yuegchat/app/yec/YecTopic;',
+                    b'Lcom/yuegchat/app/yec/YecReplayWindow;',
+                    b'Lcom/yuegchat/app/yec/YecTopic$Id;',
+                    b'Lcom/yuegchat/app/yec/YecReplayWindow$State;',
+                    b'KAT_DERIVE', b'KAT_CHAIN0', b'KAT_CHAIN1',
+                    b'installFailure', b'silentCatch', b'installedCount', b'ready',
+                    b'cryptoTests', b'archTests', b'registeredCount',
+                    b'installFailures', b'WIDTH', b'lookup', b'dynamic',
+                    '自检幂等（独立随机域复跑全过）'.encode(),
+                    '同方向重放拦截'.encode(), '头部篡改拒绝'.encode(),
+                    '乱序到达滑动窗口接受'.encode(), '窗口内乱序重放拒绝'.encode(),
+                    '窗口外旧序号拒绝'.encode(), '信封模糊测试（192 例全拒绝）'.encode(),
+                    'KAT · HKDF-SHA256 固定向量'.encode(), 'KAT · 棘轮一步向量'.encode(),
+                    '类型化 Topic 登记'.encode(), '运行时安装就绪'.encode(),
+                    '防重放窗口已持久化'.encode(), '帧预算状态可观测'.encode(),
+                    '评审整改：自检幂等/安装留痕/窗口持久化'.encode(),
+                    '固定测试向量与信封模糊测试'.encode(),
+                    'YEC 防重放窗口'.encode(), '持久化已启用'.encode(),
+                    '静态主题（玻璃/动态效果已删除）'.encode(), '静态主题'.encode(),
+                    '刷新静态外观'.encode(), '已移除'.encode(), b'rootToHome',
+                    b'restoreInputFocus', b'lastMsgSignature', b'tagNoIcon',
+                    '会话不存在'.encode(), '主页接管任务栈'.encode(),
+
+                    b'Lcom/yuegchat/app/yec/YecConstants;',
+                    b'Lcom/yuegchat/app/yec/YecTopic$Holder;',
+                    b'Lcom/yuegchat/app/yec/YecBus$Host;',
+                    b'Lcom/yuegchat/app/yec/Yec$Check;',
+                    b'secure.local', b'duplicateCheck', b'nearSeqStatus',
+                    b'productionCheck', b'productionResult', b'hostCount',
+                    b'weakAlive', b'reportForcedExit', b'isYecEnvelope',
+                    b'setRequireEncrypted', b'requireEncrypted', b'storageStatus',
+                    b'readChain', b'writeChain', b'deviceVaultKey', b'inputActive',
+                    b'UNFREEZE_TAP_MS', b'persistSeq', b'installedCount',
+                    '近场序号持久化'.encode(), '生产轻量自检'.encode(),
+                    'YEC 媒体管线（图片/视频/文件）'.encode(), 'YEC 媒体管线'.encode(),
+                    'YEC 媒体管线（信封往返/篡改拒绝/限额）'.encode(),
+                    '身份信封序号防重放'.encode(), '总线宿主生命周期契约'.encode(),
+                    b'Lcom/yuegchat/app/yec/YecMedia;', b'YECF1:', b'.yecmedia',
+                    b'importUri', b'encodeLocal', b'openPath', b'thumbnail',
+                    b'findLocal', b'mediaImported', b'mediaRejected', b'yecAlive',
+                    '/21 组件'.encode(),
+                    '索引 YEC1V 加密'.encode(), '点击重试接收文件'.encode(),
+                    'YEC 统一发送与分块传输'.encode(), '统一发送状态机与 ACK 回写'.encode(),
+                    '媒体分块 MAC 与传输契约'.encode(), '发送/媒体 Topic 类型化'.encode(),
+                    b'Lcom/yuegchat/app/yec/YecSend;', b'Lcom/yuegchat/app/net/YecTransfer;',
+                    b'application/yec-media', b'/api/media/', b'X-YEC-Chunk', b'X-YEC-Mac',
+                    'YEC 统一发送'.encode(), 'YEC 媒体传输'.encode(),
+                    'YEC 媒体管线'.encode(), b'send.media',
+                    b'SEND_TASK_MAX', b'MEDIA_CHUNK', b'chunkMac', b'verifyChunkMac',
+                    b'transferPushed', b'sendDelivered', b'adopt', b'tempFile',
+                    b'sendHttpSync', b'DeliveryCallback', b'onAck', b'pushMedia',
+                    '正在接收文件'.encode(), '对端已确认'.encode(),
+                    'YEC 加密内核加固'.encode(), '设备主密钥 Keystore 保管与拒绝降级'.encode(),
+                    'Rust 安全原语降级可观测'.encode(), '强制信封与离线队列密文'.encode(),
+                    b'Lcom/yuegchat/app/yec/YecKeyVault;', b'AndroidKeyStore',
+                    b'RSA/ECB/PKCS1Padding', b'KeyGenParameterSpec', b'KeyPairGeneratorSpec',
+                    b'loadStatus', b'cryptoFallback', b'rustLoadFailure',
+                    b'keyVaultFailure', b'plaintextCount', b'isProtocolEnvelope',
+                    b'sealed_master', b'yec_keyvault_v1', b'reseal',
+                    '拒绝明文降级'.encode(), 'YEC1V 保管库'.encode(),
+                    '不可信隔离'.encode(), b'/api/media/',
+                    'YEC 设备检测与环境检测'.encode(), '转账到账与媒体接收链路'.encode(),
+                    '扫码分流/控制报文/资料卡'.encode(), '控制报文不落库'.encode(),
+                    '资料卡头像同步'.encode(), 'YEC 资料卡'.encode(),
+                    b'Lcom/yuegchat/app/yec/YecProfileCard;',
+                    b'YECV1:', b'submitControl', b'attachProfile',
+                    b'peer_avatars', b'ensureAudioPermission', b'retryAudio',
+                    b'audioDiag',
+                    '对方出示付款码'.encode(), '对方请求收款'.encode(),
+                    '填写收款金额'.encode(), '确认付款'.encode(),
+                    '协议内部报文'.encode(), '[转账通知]'.encode(), '[资料同步]'.encode(),
+                    '麦克风权限未授予'.encode(), '音视频诊断'.encode(),
+                    '通话音量'.encode(), 'X25519 协商'.encode(),
+                    'VoIP 音频密钥协商与独立端口'.encode(), '设备检测与环境检测'.encode(),
+                    '转账到账与媒体接收契约'.encode(), 'canonical'.encode(),
+                    b'Lcom/yuegchat/app/yec/YecDeviceEnv;',
+                    b'Lcom/yuegchat/app/ui/PaymentCodeActivity;',
+                    b'Lcom/yuegchat/app/ui/MediaViewerActivity;',
+                    b'YECT1:', b'selfTestDetail', b'mimeOfFile', b'lastOpenError',
+                    b'transferNotice', b'applyTransferNotice', b'transferWithReceipt',
+                    b'askTransferTo', b'pickFriend', b'payCode3',
+                    b'rememberEndpoint', b'yec_endpoints_v1', b'activeCount',
+                    b'onActivityCreated', b'lifecycleCrash', b'extraOf', b'splitExtra',
+                    b'sharedWith', b'ensureVoipKey', b'requestAudioFocus',
+                    b'abandonAudioFocus', b'setStreamVolume', b'RECORD_AUDIO',
+                    b'framesSent', b'framesRecv',
+                    'YEC 设备与环境检测'.encode(),
+                    '付款码'.encode(), '重试接收文件'.encode(), '应用内预览'.encode(),
+
+                    'YEC 1.0.40 加固'.encode(), '输入保护与 IM 强制加密判据'.encode(),
+                    '近场序号'.encode(), '棘轮链'.encode(), '强制加密'.encode(),
+                    '未完全就绪'.encode(),
+                    # 1.0.47：后端接口预留 / YU盾 / 收付款码 / 头像 / 连续扫码 / 音质
+                    b'Lcom/yuegchat/app/yec/YecBackend;', b'Lcom/yuegchat/app/yec/YecBackendApi;',
+                    b'YEC-BACKEND-RESERVED/1', b'EP_PAY_VERIFY', b'verifyPayCode', b'NOT_ENABLED',
+                    '后端接口预留，暂未启用'.encode(), 'YEC 后端接口预留（暂未启用）'.encode(),
+                    b'Lcom/yuegchat/app/yushield/YuShield;', b'Lcom/yuegchat/app/yushield/YuShieldPolicy;',
+                    b'Lcom/yuegchat/app/yushield/YuShieldReport;', b'Lcom/yuegchat/app/yushield/YuShieldActivity;',
+                    'YUS/2.0.0'.encode(), '设备环境异常'.encode(), '高危环境 root（KernelSU/Magisk/APatch 类）'.encode(),
+                    'YU盾 防护系统（设备异常/Root 显示）'.encode(), 'YU盾 控制台'.encode(),
+                    b'rootManager', b'riskLabel', b'anomaly', b'advice', b'FLAG_SECURE',
+                    b'YECV1R:', b'request', b'answerTo', b'needsPeerAvatar', b'isRequest',
+                    b'resumeScanning', b'pauseScanning', b'onWindowFocusChanged',
+                    b'applyScanCode', b'verifiedLocal', b'crossDevice',
+                    '头像双向同步与扫码连续识别'.encode(), '点「确认付款」扣本机余额并投递到账通知（不结算）。'.encode(),
+                    b'AcousticEchoCanceler', b'NoiseSuppressor', b'AutomaticGainControl',
+                    b'JITTER_TARGET', b'plcFrames', b'enqueue', b'dequeue', b'enhance',
+                    '/21 组件'.encode(), b'2.0.0', b'YEC/2.0.0',
+                    # 1.0.48：通话自动返回/蓝牙路由/头像统一/就绪可观测
+                    b'consumeRemoteEnd', b'markRemoteEnd', b'cycleAudioRoute',
+                    b'applyRoute', b'detectDevices', b'startBluetoothSco',
+                    '蓝牙音箱/耳机'.encode(), '音频输出'.encode(), '平台未提供'.encode(),
+                    b'avatarView', b'controlPlaceholder', b'installDetail',
+                    b'failedComponents', b'installDetail', '无失败组件'.encode(),
+                    '21 组件全量就绪与失败名单'.encode(),
+                    '对端挂断自动返回与蓝牙音频路由'.encode(),
+                    '头像统一尺寸与历史控制报文占位'.encode(),
+                    b'actualFlagSecure', '应用锁强制开启'.encode(),
+                    b'runtimeNotice', '运行时状态提示（非环境异常）'.encode(),
+                    # 1.0.49：升级异常修复 / 深度 root / 在途台账 / 软件回声消除
+                    b'versionPartition', b'build_version',
+                    b'detectRootDeep', b'rootDetail', b'libksud', b'zygisk',
+                    '高危环境 root'.encode(), 'KernelSU/Magisk/APatch'.encode(),
+                    b'TransferLedger', b'YECTA1:', b'YECTR1:', b'dismissRequest',
+                    b'reverseByTradeNo', '在途转账台账'.encode(), '24h 未确认自动冲正'.encode(),
+                    b'SoftwareAec', b'enhanceCapture', b'enhancePlayback',
+                    '回声抑制'.encode(), '软件NLMS'.encode(),
+                    '扫码付款'.encode(),
+                    '版本升级显示异常修复'.encode(), '深度 root 检测与高危红字'.encode(),
+                    '在途转账台账与收付款码方向'.encode(),
+                    # 1.0.50：JSON 转义误判修复 / ACK 驱动消息台账 / 三系统统一门面
+                    b'Lcom/yuegchat/app/yec/MessageReliability;',
+                    b'Lcom/yuegchat/app/net/MessageReceiptLog;',
+                    b'versionConsistent', b'levelColor', b'isControlForTest',
+                    b'friendRequestBody', b'YECFR1:', b'confirm', b'retryRounds',
+                    '消息在途台账'.encode(), 'YEC 可靠投递'.encode(),
+                    '跨重启收件去重'.encode(), 'YEC 加密内核联动'.encode(),
+                    'YEC 可靠投递联动'.encode(), '[好友请求]'.encode(),
+                    'ACK 驱动消息在途台账与离线补领'.encode(),
+                    '跨重启收件去重与好友请求可靠投递'.encode(),
+                    '报告版本转义误判修复与等级一致'.encode(),
+                    '钱包/聊天/好友接入 YEC 与 YU盾'.encode(),
+                    '高危环境 root：本机检出 root 方案'.encode(),
+                    '调试/开发态环境提示'.encode(), '调试注入态（调试器/debuggable）'.encode(),
+                    # 1.0.51：上线同步握手 / ACK 多通道 / 网格面板 / 聊天信息页
+                    b'T_SYNC', b'T_SYNC_ACK', b'syncRequest', b'syncAck',
+                    b'Lcom/yuegchat/app/ui/MediaPanel;',
+                    b'Lcom/yuegchat/app/ui/ChatInfoActivity;',
+                    b'retryFor', b'sendAck', b'replayAcks', b'noteAck',
+                    b'pendingAcks', b'ackPendingCount', b'backgroundOf',
+                    b'ACT_PROFILE', b'ACT_SEARCH', b'REQ_CHAT_INFO',
+                    '上线同步握手与定向补投'.encode(),
+                    'ACK 多通道回执与待重发台账'.encode(),
+                    'QQ/微信 媒体网格面板'.encode(),
+                    '聊天信息页与 YEC / YU盾 联动'.encode(),
+                    '聊天加号面板 · 3×4 网格 12 项'.encode(),
+                    '立即同步补投（上线握手）'.encode(),
+                    '设置当前聊天背景'.encode(), '查找聊天记录'.encode(),
+                    '接收文件后自动下载'.encode(), '投诉 / 举报'.encode(),
+                    'YEC 媒体管线 · 强制加密 · 分块 64KB'.encode(),
+                    '收到上线同步 · 定向补投'.encode(),
+                    '待重发 ACK'.encode(), '上线同步'.encode(),
+                    # 1.0.52：自检幂等修复 / 状态色 / UI 契约 / 真 VoIP / 聊天信息页闭环
+                    b'Lcom/yuegchat/app/yec/YecUiContract;',
+                    b'colorOf', b'tintOf', b'failColor', b'okColor', b'noteAction',
+                    b'forget', b'UUID', b'startVoip', b'isVideoCall', b'videoCall',
+                    b'sendLocation', b'askChatTransfer', b'refreshTitle',
+                    b'displayTitle', b'noteOf', b'askNote', b'countMedia', b'tintRow',
+                    b'ACT_NOTE', b'P_COMPLAINT', b'P_NOTE', b'tvRisk',
+                    '自检幂等与跨调用状态隔离'.encode(),
+                    'YEC UI 契约与状态色语义'.encode(),
+                    '媒体网格全功能与真 VoIP 通话'.encode(),
+                    '聊天信息页功能闭环与两系统联动'.encode(),
+                    'YEC UI 契约 · 动作色 12 类'.encode(),
+                    '聊天加号面板 · 3×4 网格 12 项'.encode(),
+                    '分组配色（YEC UI 契约）'.encode(),
+                    '12 项全部映射可用能力'.encode(),
+                    'YEC UI 契约联动'.encode(),
+                    '加密视频通话'.encode(), '设置备注'.encode(),
+                    '图片、视频与文件'.encode(), '复制账号'.encode(),
+                    '记录意向'.encode(), '已发送当前位置（GPS）'.encode(),
+                    '发起加密通话失败'.encode(), '高危环境 root：仍可发起加密通话'.encode(),
+                    '通过绿 / 异常红（与 YU盾 同源）'.encode(),
+                    '不再跳加密会话页'.encode(),
+                    # 1.0.53：形态分离/全局备注/会话卡片/位置/拍摄/QQ微信对齐
+                    b'Lcom/yuegchat/app/yec/YecDisplayName;',
+                    b'Lcom/yuegchat/app/yec/YecChatCard;',
+                    b'Lcom/yuegchat/app/yec/YecLocation;',
+                    b'Lcom/yuegchat/app/voip/VoipVideoPreview;',
+                    b'setNote', b'shortOf', b'hiddenOf', b'decodeForChat',
+                    b'askChatTransfer', b'doChatTransfer', b'forwardMessage',
+                    b'favoriteMessage', b'toggleVoice', b'showEmojiPicker',
+                    b'ensureCameraThenPreview', b'switchCamera', b'modeStatus',
+                    b'extraOf', b'splitExtra', b'YECC1:', b'T_LOCATION', b'T_REDPACK',
+                    b'showConversationMenu', b'expandToggle', b'cardTitle', b'cardBody',
+                    'YEC 全局显示名与备注闭环'.encode(),
+                    '语音/视频通话形态随信令交换'.encode(),
+                    '聊天卡片与收款码收敛'.encode(),
+                    '真实位置与 geo 回退'.encode(),
+                    '会话内红包/转账/拍摄/转发契约'.encode(),
+                    'YEC 1.0.53 会话能力联动'.encode(),
+                    '邀请你进行加密视频通话'.encode(),
+                    '加密视频通话'.encode(), '正在发起加密视频通话'.encode(),
+                    '[收款码]'.encode(), '[红包]'.encode(), '[位置]'.encode(),
+                    '（本地记账）'.encode(), '本机扣款并登记在途台账'.encode(),
+                    '已发送当前位置（GPS）'.encode(),
+                    '近场地址回退'.encode(), '非 GPS'.encode(),
+                    '点击用系统地图打开'.encode(),
+                    '拍摄未完成，可改用相册选择'.encode(),
+                    '录音中… 再点一次发送'.encode(),
+                    '选择表情'.encode(), '置顶会话'.encode(), '标记已读'.encode(),
+                    'YEC 可靠投递'.encode(), 'YU盾 环境结论'.encode(),
+                    'YEC UI 契约 / 风险提示'.encode(), '展开详情'.encode(),
+                    '展开详情 ›'.encode(),
+                    '等待对方画面…'.encode(), '视频画面 · 等待接通'.encode(),
+                    '相机权限被拒绝，已改为相册选择'.encode(),
+                    '请授予定位权限后自动发送当前位置'.encode(),
+                    '音视频诊断（点击收起）'.encode(),
+                    '全局显示名'.encode(), 'canonical 校验'.encode(),
+                    '语音(A)'.encode(), '视频(V)'.encode(),
+                    # 1.0.54：真实视频面 / 对端环境共享 / 本地库校验 / 高版本兼容
+                    b'Lcom/yuegchat/app/voip/VoipVideoEngine;',
+                    b'Lcom/yuegchat/app/yec/YecDeviceShare;',
+                    b'Lcom/yuegchat/app/yec/YecDbGuard;',
+                    b'Lcom/yuegchat/app/core/YecPlatformCompat;',
+                    b'attachVideo', b'startVideo', b'attachNetwork', b'onRemoteFrame',
+                    b'onPreviewFrame', b'setPreviewCallback', b'switchCamera',
+                    b'FrameListener', b'voip-video', b'YECD1:', b'devshare',
+                    b'rebaselineAsync', b'rebaselineByUser', b'diffScopes',
+                    b'tableDigest', b'storeDigest', b'getHistoricalProcessExitReasons',
+                    b'_SC_PAGESIZE', b'safeStartActivity', b'receiverFlags',
+                    '加密视频面（对端大画面/本机小窗）'.encode(),
+                    '对端设备环境共享与 root 高危提醒'.encode(),
+                    '本地 SQL 与其它本地库完整性校验'.encode(),
+                    'Android 15+/17 平台兼容与退出原因诊断'.encode(),
+                    '1.0.54 加密视频面与形态分离'.encode(),
+                    '1.0.54 对端设备环境共享与高危提醒'.encode(),
+                    '1.0.54 本地库完整性校验与双锚'.encode(),
+                    '1.0.54 高版本平台兼容与退出诊断'.encode(),
+                    'YEC 加密视频面'.encode(), '对端画面 · AES-256-GCM 逐帧认证'.encode(),
+                    '设备环境共享'.encode(), '[设备环境共享]'.encode(),
+                    '⚠ 高危：对方设备处于 root 环境，聊天注意'.encode(),
+                    '⚠ 对方设备环境有风险，聊天注意'.encode(),
+                    '对方设备环境正常'.encode(),
+                    '本地数据库校验（YEC × YU盾）'.encode(),
+                    '重新建立校验基线 ›'.encode(),
+                    'YEC 本地库完整性校验'.encode(),
+                    'Keystore 主密钥 HMAC-SHA256'.encode(),
+                    '本地 SQL 数据库校验不符'.encode(),
+                    'YEC 平台兼容'.encode(), '上次退出：'.encode(),
+                    '16KB 对齐'.encode(), '高版本加固'.encode(),
+                    'Native 崩溃（so 加载/对齐常见问题）'.encode(),
+                    '对端设备环境共享联动'.encode(),
+                    '本地库完整性校验联动'.encode(),
+                    '加密视频面联动'.encode(),
+                    '高版本平台兼容联动'.encode(),
+                    '动作色 12 类'.encode(), '/21 组件'.encode(),
+                    # 1.0.55：崩溃修复 / 自动共享 / 深度 root 探测 / 复原拦截 / 心跳
+                    b'Lcom/yuegchat/app/yec/YecRootProbe;',
+                    b'getHistoricalProcessExitReasons',
+                    b'signalSourceIp', b'TICK', b'lastPeerSeen', b'installAuto',
+                    b'autoShareAll', b'restoreFromSnapshot', b'saveSnapshot',
+                    b'appendHistory', b'markRootProbe', b'scanGetprop',
+                    b'setZOrderMediaOverlay',
+                    '视频帧位图安全（recycled bitmap 崩溃已修）'.encode(),
+                    '设备环境全自动共享与消息收敛'.encode(),
+                    'YEC 深度 root 探测（LKM/越狱模式）'.encode(),
+                    '本地库复原/拦截/追溯历史'.encode(),
+                    'Android 17 平台诊断（退出原因兜底）'.encode(),
+                    'YEC 深度 root 探测联动'.encode(),
+                    '全自动推送（3 分钟节流）'.encode(),
+                    '自动共享已开启'.encode(), '立即同步 ›'.encode(),
+                    '立即从可信快照复原 ›'.encode(),
+                    '可信快照立即复原'.encode(), '追溯历史'.encode(),
+                    '异常态重基线已拦截'.encode(), '已从可信快照复原'.encode(),
+                    '对端链路失联，已自动结束通话'.encode(),
+                    '21 组件全量就绪与失败名单'.encode(),
+                    '1.0.55 视频帧位图安全与通话心跳'.encode(),
+                    '1.0.55 环境共享全自动与收敛'.encode(),
+                    '1.0.55 深度 root 探测与高危结论'.encode(),
+                    # 1.0.56：黄色预警分级 / 自检异常修复 / 退出防护
+                    '黄色预警 · 设备环境可能有 root 环境'.encode(),
+                    '黄色预警（root 管理器 / 残留痕迹）'.encode(),
+                    '⚡ 黄色预警：设备环境可能有 root 环境'.encode(),
+                    '黄色预警：设备环境可能有 root 环境（'.encode(),
+                    '1.0.56 root 管理器黄色预警与强证据分级'.encode(),
+                    '1.0.56 退出防护与主线程 IO 收敛'.encode(),
+                    # 1.0.57：自检异常修复 / 组合证据 / 音频降噪 / 领取回执 / 沉浸式通话
+                    'root-probe/1.0.58'.encode(),
+                    'LKM/越狱模式组合证据'.encode(),
+                    '厂商未提供退出原因（已兜底，不影响运行）'.encode(),
+                    '本机合法写入已登记'.encode(),
+                    '强降噪'.encode(), '音量 80%'.encode(),
+                    '降噪·标准'.encode(), '画面开关'.encode(),
+                    '✓ 对方已领取'.encode(), '等待对方领取'.encode(),
+                    'YECLAIM1:'.encode(), '[领取回执]'.encode(),
+                    '点击用系统地图打开 · 精度见地址行'.encode(),
+                    '1.0.57 音频降噪与音量/增益契约'.encode(),
+                    '1.0.57 位置卡片与领取回执闭环'.encode(),
+                    '1.0.57 组合证据越狱模式检测与规则版本'.encode(),
+                    '音频降噪与音量调节（嘈杂/太大听不清修复）'.encode(),
+                    '组合证据越狱模式检测与规则版本'.encode(),
+                    '位置卡片与对方已领取回执'.encode(),
+                    '退出防护统一治理（X100 闪退继续加固）'.encode(),
+                    'YEC 退出防护 · 回前台'.encode(),
+                    'setPreviewCallbackWithBuffer'.encode(),
+                    # 1.0.57 两系统检测规则版本联动
+                    'devshare-rules/3'.encode(), 'dbguard/1.0.57-critical'.encode(),
+                    'YEC × YU盾 检测规则联动'.encode(), '结论可能偏保守'.encode(),
+                    '两系统检测规则版本联动与对端结论核对'.encode(),
+                    '1.0.57 两系统检测规则版本联动'.encode(),
+                    'root 管理器黄色预警（装了管理器 ≠ 已 root）'.encode(),
+                    '退出防护与主线程 IO 收敛（周期性卡顿修复）'.encode(),
+                    '重复异常落盘节流 5s'.encode(), 'scanCached'.encode(),
+                    '黄色预警（设备环境可能有 root 环境）'.encode(),
+                    '1.0.55 本地库复原拦截与追溯'.encode(),
+                    '2.0.0'.encode(), 'YEC/2.0.0'.encode(), 'YUS/2.0.0'.encode(),
+                    # 1.0.58 位图守卫 / 内核驱动面
+                    'Canvas: trying to use a recycled bitmap'.encode(),
+                    'SafeBitmapDrawable'.encode(),
+                    '位图生命周期守卫（X100 逐帧绘制崩溃根治）'.encode(),
+                    '1.0.58 位图生命周期守卫与绘制崩溃自愈'.encode(),
+                    'kernel-probe/1.0.58'.encode(), '瞬时 root（重启即消失）'.encode(),
+                    '内核驱动面检测（DFRoot/DirtyFrag/LKM 越狱）'.encode(),
+                    '1.0.58 内核驱动面检测与瞬时 root 识别'.encode(),
+                    '内核驱动面检测（DFRoot/DirtyFrag/LKM）'.encode(),
+                    'devshare-rules/3'.encode(), 'root-probe/1.0.58'.encode(),
+                    # 2.0.0 新主线：退出硬契约 / 绘制静默隔离
+                    'exit-contract/2.0.0'.encode(), 'YEC/2.0.0'.encode(),
+                    'YUS/2.0.0'.encode(), '2.0.0'.encode(),
+                    '2.0.0 退出硬契约与绘制崩溃静默隔离'.encode(),
+                    '退出硬契约与绘制崩溃静默隔离（X100 根治）'.encode(),
+                    '上次退出原因（系统记录）与平台兼容'.encode(),
+                    '2.0.0 新主线版本与两系统齐备'.encode(),
+                    '绘制静默隔离'.encode(), '降级重武装'.encode()]:
+              assert s in d, s
+          for gone in [b'Lcom/yuegchat/app/plugins/', b'Lcom/yuegchat/app/wireless/',
+                       b'Lcom/yuegchat/app/ui/Toolbox;', b'ShizukuTerminalActivity',
+                       b'Lcom/yuegchat/app/utils/QRCode;',
+                       # 1.0.41：玻璃/动态主题效果全部删除，dex 里不得残留
+                       b'Lcom/yuegchat/app/ui/GlassKit', b'Lcom/yuegchat/app/ui/GlassClock',
+                       # 1.0.44：硬编码共享主密钥 / 明文私钥降级不得再进 dex
+                       b'YEC-DEVICE-MASTER', b'DEVICE-MASTER', b'YUegChat@2024',
+                       b'YEC-SELFTEST-DEVICE-MASTER',
+                       b'FrostDrawable', b'fadeCopy', b'glassWalk',
+                       b'reconfigureAll', b'overlayCount', b'drawGlassBlobs', b'drawOrbits',
+                       '液态动态玻璃'.encode(), '全局叠层'.encode(),
+                       '重绘全部外观'.encode(), '极光流光'.encode()]:
+              assert gone not in d, gone
+          print('ZXing 二维码编码器 / Rust JNI 桥 / 统一弹窗 在 dex 中；终端/Shizuku/插件/自研编码器已清除')
+          print('SHA256',hashlib.sha256(open(p,'rb').read()).hexdigest())
+          PY
+      - name: 提交 APK
+        run: |
+          set -e
+          git config user.name lyu323
+          git config user.email lyu323@users.noreply.github.com
+          git add -f YUegChat-全新版.apk build.log rust-build.log 2>/dev/null || git add -f YUegChat-全新版.apk build.log
+          git commit -m "全新源码工程编译产物 [skip ci]" || echo 无变更
+          git push || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: YUegChat-全新版
+          path: YUegChat-全新版.apk
+
+      - name: 失败时把日志提交进仓库
+        if: failure()
+        run: |
+          git config user.name lyu323
+          git config user.email lyu323@users.noreply.github.com
+          cat rust-build.log build.log > ci-failure.log 2>/dev/null || cp build.log ci-failure.log 2>/dev/null || true
+          cp YUegChat-全新版.apk ci-apk.bin 2>/dev/null || true
+          git add -f ci-failure.log ci-apk.bin
+          git commit -m "CI 失败日志 [skip ci]" || echo 无变更
+          git push || true

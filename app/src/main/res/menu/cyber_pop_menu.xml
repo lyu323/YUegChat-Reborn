@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu
+  xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:icon="@android:drawable/ic_menu_add" android:id="@id/create_group" android:title="创建群聊" />
+    <item android:icon="@android:drawable/ic_menu_edit" android:id="@id/create_community" android:title="创建社区话题" />
+    <item android:icon="@android:drawable/ic_menu_add" android:id="@id/add_friend" android:title="加好友/群" />
+    <item android:icon="@android:drawable/ic_menu_camera" android:id="@id/scan" android:title="扫一扫" />
+    <item android:icon="@android:drawable/ic_menu_upload" android:id="@id/send_file" android:title="传文件" />
+    <item android:icon="@android:drawable/ic_menu_manage" android:id="@id/pay" android:title="收付款" />
+    <item android:icon="@android:drawable/ic_menu_call" android:id="@id/encrypted_call" android:title="发起加密通话" />
+    <item android:icon="@android:drawable/ic_menu_share" android:id="@id/share_invite" android:title="分享邀请链接" />
+    <item android:icon="@android:drawable/ic_menu_manage" android:id="@id/open_settings" android:title="设置中心" />
+</menu>

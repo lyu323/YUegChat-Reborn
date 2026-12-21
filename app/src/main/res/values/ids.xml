@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item type="id" name="create_group"/>
+    <item type="id" name="create_community"/>
+    <item type="id" name="add_friend"/>
+    <item type="id" name="scan"/>
+    <item type="id" name="send_file"/>
+    <item type="id" name="pay"/>
+    <item type="id" name="encrypted_call"/>
+    <item type="id" name="share_invite"/>
+    <item type="id" name="tv_plugin_name"/>
+    <item type="id" name="tv_plugin_version"/>
+    <item type="id" name="tv_plugin_status"/>
+    <item type="id" name="btn_enable"/>
+    <item type="id" name="btn_disable"/>
+    <item type="id" name="btn_uninstall"/>
+    <item type="id" name="open_settings"/>
+    <item type="id" name="uiengine_tag"/>
+</resources>
