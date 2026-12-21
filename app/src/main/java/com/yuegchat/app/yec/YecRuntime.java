@@ -253,7 +253,6 @@ public final class YecRuntime {
     }
 
     public int deferredCount() { return deferred.size(); }
-    public int installedCount() { return installed; }
     public static int totalComponents() { return TOTAL_COMPONENTS; }
 
     public boolean ready() { return ready; }

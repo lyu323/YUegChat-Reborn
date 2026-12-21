@@ -53,7 +53,7 @@ public final class YecDbChain {
     private static final int MAX_ROWS = 4000;
 
     /** 行链作用域：[表名, 主键列]，主键决定链顺序 */
-    private static final String[][] CHAIN_TABLES = {
+    public static final String[][] CHAIN_TABLES = {
             {"messages", "id"}, {"users", "account_id"},
             {"friends", "friend_id"}, {"wallet_accounts", "account_id"},
             {"wallet_bills", "id"}, {"message_meta", "row_id"}};
