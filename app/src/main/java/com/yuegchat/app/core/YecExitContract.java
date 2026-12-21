@@ -35,6 +35,9 @@ public final class YecExitContract {
     public static final int FLAG_CLEAR_TASK = Intent.FLAG_ACTIVITY_CLEAR_TASK;
     /** 2.0.1：版本变更首启宽限期，期间绝不把「本机合法变更」升级成恢复/重启动作 */
     public static final long FIRST_LAUNCH_GRACE_MS = 15000L;
+    /** 2.0.2：系统「应用更新 / 包状态变更」退出码，属系统收尾，不是 App 崩溃 */
+    public static final int REASON_PACKAGE_UPDATED = 16;
+    public static final int REASON_PACKAGE_STATE_CHANGE = 15;
 
     /** 绘制 / 渲染管线堆栈特征（这些帧回调抛异常时不能再制造任何 UI 动作） */
     private static final String[] RENDER_FRAMES = {
@@ -83,6 +86,18 @@ public final class YecExitContract {
         } catch (Throwable ignored) { return false; }
     }
 
+    /** 2.0.2：系统因应用更新收尾杀进程 —— 明确区分，绝不触发恢复/重启/重基线 */
+    public static boolean packageUpdateExit() {
+        try { return com.yuegchat.app.core.YecPlatformCompat.packageUpdateExit(); }
+        catch (Throwable ignored) { return false; }
+    }
+
+    /** 首启进程内的异常一律静默隔离，不升级成恢复或重启动作 */
+    public static boolean quietRecovery() {
+        return inFirstLaunchGrace() || packageUpdateExit()
+                || com.yuegchat.app.yec.YecFirstLaunchGate.get().firstLaunch();
+    }
+
     /** 硬契约：进程不得被本 App 自己结束 */
     public static boolean allowsProcessKill() { return false; }
     public static boolean allowsClearTask() { return false; }
@@ -91,6 +106,7 @@ public final class YecExitContract {
     public static String status() {
         return SIGNATURE + " · 绘制崩溃静默隔离开启 · 进程终止/清栈/守卫永久退役 全部禁止"
                 + " · 首启宽限 " + (inFirstLaunchGrace() ? "生效中" : "已结束")
+                + " · 系统更新收尾 " + (packageUpdateExit() ? "已识别（非崩溃）" : "无")
                 + " · 守卫 " + (MainLooperGuard.installed() ? "已安装" : "未安装")
                 + " · " + MainLooperGuard.status()
                 + " · " + YecExitGuard.status();
@@ -110,6 +126,8 @@ public final class YecExitContract {
                 && !allowsProcessKill() && !allowsClearTask() && !allowsGuardRetire()
                 && FLAG_CLEAR_TASK != 0 && FORBIDDEN.length >= 4
                 && FIRST_LAUNCH_GRACE_MS >= 15000L
+                && REASON_PACKAGE_UPDATED == 16 && REASON_PACKAGE_STATE_CHANGE == 15
+                && !allowsProcessKill()
                 && status().contains("静默隔离")
                 && MainLooperGuard.selfTest() && YecExitGuard.selfTest();
     }

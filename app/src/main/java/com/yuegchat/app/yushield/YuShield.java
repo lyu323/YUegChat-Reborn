@@ -30,7 +30,7 @@ import java.util.List;
  */
 public final class YuShield {
 
-    public static final String VERSION = "YUS/2.0.1";
+    public static final String VERSION = "YUS/2.0.2";
 
     private static final YuShield I = new YuShield();
     public static YuShield get() { return I; }
@@ -176,6 +176,16 @@ public final class YuShield {
                         + com.yuegchat.app.yec.YecRootProbe.comboThreshold(),
                         YuShieldPolicy.W_BACKEND,
                         com.yuegchat.app.yec.YecRootProbe.result().rooted));
+            } catch (Throwable ignored) {}
+            try {
+                // 2.0.2：首启稳定期门控与系统包更新收尾（区分「系统更新收尾」与「App 崩溃」）
+                out.add(new YuShieldReport.Item("首启稳定期门控与退出证据",
+                        com.yuegchat.app.yec.YecFirstLaunchGate.get().status()
+                        + " · 系统退出原因：" + com.yuegchat.app.core.YecPlatformCompat.lastExit()
+                        + (com.yuegchat.app.core.YecPlatformCompat.packageUpdateExit()
+                                ? "（应用更新收尾，非崩溃）" : "")
+                        + "\n最近时间线：" + com.yuegchat.app.yec.YecFirstLaunchGate.get().timeline(),
+                        YuShieldPolicy.W_BACKEND, false));
             } catch (Throwable ignored) {}
             try {
                 // 2.0.1：首启分期与本地库校验联动（「装新版本过一会退出」的可观测结论）

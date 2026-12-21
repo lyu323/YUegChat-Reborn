@@ -135,6 +135,9 @@ public final class YecDbGuard {
                 // 现在首启宽限内一律按本机合法变更异步重建基线，不判违规、
                 // 不复原、不发 RefreshBus，重活全部投 IO 线程。
                 deferUpgradeRebaseline(app);
+                try { com.yuegchat.app.yec.YecFirstLaunchGate.trace("db.firstlaunch",
+                        "升级首启基线异步重建（不判篡改/不删表/不全局刷新）"); }
+                catch (Throwable ignored) {}
             } else {
                 verifyAsync(app);
             }
@@ -178,6 +181,8 @@ public final class YecDbGuard {
                 @Override public void run() {
                     try {
                         rebaseline(app, REASON_UPGRADE);
+                        try { com.yuegchat.app.yec.YecFirstLaunchGate.trace("db.rebaseline",
+                                "IO 线程完成升级首启基线重建"); } catch (Throwable ignored) {}
                         try { com.yuegchat.app.core.AppLog.d("YecDbGuard 升级首启基线已异步重建"); }
                         catch (Throwable ignored) {}
                     } catch (Throwable t) {

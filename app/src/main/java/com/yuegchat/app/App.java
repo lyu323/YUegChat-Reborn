@@ -22,6 +22,9 @@ public class App extends Application {
     public void onCreate() {
         super.onCreate();
         AppHolder.app = this;
+        // 2.0.2：首启时间线最早打点（零 IO 开销，仅内存 + apply）
+        try { com.yuegchat.app.yec.YecFirstLaunchGate.trace("app.onCreate", "开始"); }
+        catch (Throwable ignored) {}
         // 1.0.54：高版本 Android 兼容/退出原因诊断最早安装（API 30+ 系统退出记录）
         try { com.yuegchat.app.core.YecPlatformCompat.install(this); } catch (Throwable ignored) {}
         // 1.0.57：退出防护统一治理层（前台轨迹 / 回收压力 / 守卫再武装）
@@ -40,6 +43,8 @@ public class App extends Application {
         } catch (Throwable ignored) {}
         // 1.0.35：YEC 全局运行态最早安装（总线/帧调度/不退出契约）
         try { com.yuegchat.app.yec.Yec.get().install(this); } catch (Throwable ignored) {}
+        try { com.yuegchat.app.yec.YecFirstLaunchGate.trace("yec.runtime", "组件安装完成"); }
+        catch (Throwable ignored) {}
         try { installCrashHandler(); } catch (Throwable ignored) {}
         // 1.0.22：主线程 Looper 守卫，点击/刷新回调抛异常不再导致进程被杀
         try { com.yuegchat.app.core.MainLooperGuard.install(this); } catch (Throwable ignored) {}
@@ -53,41 +58,37 @@ public class App extends Application {
         try { com.yuegchat.app.core.Identity.ensureStable(this); }
         catch (Throwable t) { com.yuegchat.app.core.AppLog.e("ensureStable", t); }
         try { installUiHooks(); } catch (Throwable ignored) {}
-        // 2.0.1：可选重活按「版本变更首启」分期 + 全部投 IO 线程。
-        // 旧版 mainDelayed 的 Runnable 本身跑在主线程，首启时 TransportHub 绑端口 /
-        // 上线握手 / 自动共享与 ART dexopt、权限弹窗叠加 → 主线程长阻塞 →
-        // 系统启动超时回收进程，正是「装完新版本打开，过一会退出，再开就好」。
-        final com.yuegchat.app.yec.YecStartupScheduler sched =
-                com.yuegchat.app.yec.YecStartupScheduler.get();
-        long delay = sched.firstLaunch() ? sched.delayMs()
-                : (com.yuegchat.app.core.StartupGuard.degraded() ? 4000L : sched.delayMs());
+        // 2.0.2 彻底重构：首启进程「零后台负载」。
+        // 从头排查结论：系统以 REASON_PACKAGE_UPDATED(16)/PACKAGE_STATE_CHANGE(15)
+        // 在应用更新后主动终止进程做收尾，且此前固定 2.5s/6s/8.5s 定时器拉起
+        // TransportHub 绑端口、上线握手、60s 永久轮询、基线重算，正好撞进该窗口
+        // → 打开约 10s 被系统杀；第二次启动 firstLaunch=false 走常规路径 → 不再退。
+        // 现在首启进程内不启动任何长连接/发现/同步/共享/轮询，仅由
+        // YecFirstLaunchGate 做有限次数稳定探测；到期不放行就把重活留给下次冷启。
+        final com.yuegchat.app.yec.YecFirstLaunchGate gate =
+                com.yuegchat.app.yec.YecFirstLaunchGate.get();
         com.yuegchat.app.core.AppExecutors.mainDelayed(new Runnable() {
             @Override public void run() {
                 try { com.yuegchat.app.core.AppLog.d("RustCore " + com.yuegchat.app.core.RustCore.version()); }
                 catch (Throwable ignored) {}
-                if (com.yuegchat.app.core.StartupGuard.safeMode()) return;   // 安全模式先保主界面
-                // 第一批：传输层（内部已自带 IO 线程）
-                sched.defer(new Runnable() {
+                try { com.yuegchat.app.yec.YecFirstLaunchGate.trace("app.postDelay", "首屏后轻量探测"); }
+                catch (Throwable ignored) {}
+                if (com.yuegchat.app.core.StartupGuard.safeMode()) return;
+                gate.whenStable(new Runnable() {
                     @Override public void run() {
                         try { com.yuegchat.app.net.TransportHub.init(App.this); }
                         catch (Throwable ignored) {}
+                        try { com.yuegchat.app.yec.MessageReliability.sync(App.this, ""); }
+                        catch (Throwable ignored) {}
+                        try { com.yuegchat.app.yec.YecDeviceShare.installAuto(App.this); }
+                        catch (Throwable ignored) {}
+                        try { com.yuegchat.app.yec.YecFirstLaunchGate.trace("gate.work",
+                                "传输层/上线同步/自动共享已启动"); }
+                        catch (Throwable ignored) {}
                     }
                 });
-                // 第二批：上线同步与自动共享错开，避免首启同帧扎堆
-                com.yuegchat.app.core.AppExecutors.mainDelayed(new Runnable() {
-                    @Override public void run() {
-                        sched.defer(new Runnable() {
-                            @Override public void run() {
-                                try { com.yuegchat.app.yec.MessageReliability.sync(App.this, ""); }
-                                catch (Throwable ignored) {}
-                                try { com.yuegchat.app.yec.YecDeviceShare.installAuto(App.this); }
-                                catch (Throwable ignored) {}
-                            }
-                        });
-                    }
-                }, sched.firstLaunch() ? sched.phaseTwoDelayMs() : 0L);
             }
-        }, delay);
+        }, com.yuegchat.app.core.StartupGuard.degraded() ? 4000L : 1800L);
     }
 
     @Override
@@ -113,6 +114,10 @@ public class App extends Application {
             @Override public void onActivityStarted(android.app.Activity a) {}
             @Override public void onActivityResumed(android.app.Activity a) {
                 foreground = a;
+                try { com.yuegchat.app.yec.YecFirstLaunchGate.noteForeground(); }
+                catch (Throwable ignored) {}
+                try { com.yuegchat.app.yec.YecFirstLaunchGate.trace("activity.resume",
+                        a.getClass().getSimpleName()); } catch (Throwable ignored) {}
                 // 1.0.58：回前台位图体检，挂树前先清掉已回收的 drawable
                 try { com.yuegchat.app.core.BitmapGuard.sanitizeAsync(a); }
                 catch (Throwable ignored) {}
@@ -129,6 +134,8 @@ public class App extends Application {
             }
             @Override public void onActivityPaused(android.app.Activity a) {
                 if (foreground == a) foreground = null;
+                try { com.yuegchat.app.yec.YecFirstLaunchGate.noteBackground(); }
+                catch (Throwable ignored) {}
                 try { com.yuegchat.app.core.YecExitGuard.onActivityPaused(App.this); }
                 catch (Throwable ignored) {}
                 try { com.yuegchat.app.yec.YecGuard.get().markForeground(false); } catch (Throwable ignored) {}
@@ -202,11 +209,16 @@ public class App extends Application {
                 return;
             }
             // 主线程兜底：统一由 YEC 不退出契约判定，后台异常绝不启动 Activity
-            if (app != null && !crashLoop(app)) {
+            // 2.0.2：首启/系统包更新收尾窗口内绝不尝试页面恢复（从 Application 拉起
+            // Activity 在高版本会撞后台启动限制，且此时系统本就在收尾，恢复只会放大退出）
+            if (app != null && !crashLoop(app)
+                    && !com.yuegchat.app.core.YecExitContract.quietRecovery()) {
                 try {
                     if (com.yuegchat.app.yec.YecGuard.get().recoverIfForeground(app, ex)) return;
                 } catch (Throwable ignored) {}
             }
+            try { com.yuegchat.app.yec.YecFirstLaunchGate.trace("crash.main",
+                    com.yuegchat.app.core.CrashLog.shortCause(ex)); } catch (Throwable ignored) {}
             // 1.0.29 深度排查：这是全工程唯一会把异常交给系统默认处理器（→ 杀进程 → 回桌面）
             // 的路径。此前只要 crashLoop 计数超 3、home 恢复失败或 allowHomeRecovery 达上限，
             // 就会走到这里，长时间使用后「点某个功能突然退出」几乎必然发生。

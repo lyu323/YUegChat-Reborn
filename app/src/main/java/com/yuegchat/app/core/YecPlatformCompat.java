@@ -39,6 +39,10 @@ public final class YecPlatformCompat {
     /** 1.0.57：上次成功读到的退出原因，厂商接口抖动时不让诊断结论倒退成"失败" */
     private static volatile String lastValidExit = "";
     private static volatile int sdk = 0;
+    /** 2.0.2：系统记录的上次退出原因码（15=包状态变更, 16=应用更新） */
+    private static volatile int lastReasonCode = 0;
+    public static final int REASON_PACKAGE_STATE_CHANGE = 15;
+    public static final int REASON_PACKAGE_UPDATED = 16;
 
     private YecPlatformCompat() {}
 
@@ -54,9 +58,13 @@ public final class YecPlatformCompat {
         pageSize = readPageSize();
         lastExit = readExitReasons(app);
         try {
+            SharedPreferences sp0 = app.getSharedPreferences(PREF, Context.MODE_PRIVATE);
+            lastReasonCode = sp0.getInt("exit_reason_code", 0);
+        } catch (Throwable ignored) {}
+        try {
             SharedPreferences sp = app.getSharedPreferences(PREF, Context.MODE_PRIVATE);
             sp.edit().putString(K_EXIT, lastExit).putString(K_TIER, tier)
-                    .putString(K_PAGE, pageSize).apply();
+                    .putString(K_PAGE, pageSize).putInt("exit_reason_code", lastReasonCode).apply();
         } catch (Throwable ignored) {}
         try { AppLog.d("YecPlatformCompat " + status()); } catch (Throwable ignored) {}
     }
@@ -93,6 +101,7 @@ public final class YecPlatformCompat {
                 if (e == null) continue;
                 int reason; String desc; long ts;
                 try { reason = e.getReason(); } catch (Throwable t) { continue; }
+                lastReasonCode = reason;
                 try { desc = e.getDescription(); } catch (Throwable t) { desc = ""; }
                 try { ts = e.getTimestamp(); } catch (Throwable t) { ts = System.currentTimeMillis(); }
                 String time = "时间未知";
@@ -175,12 +184,22 @@ public final class YecPlatformCompat {
         return "未知";
     }
 
+    /** 2.0.2：上次退出原因码；0 表示厂商未提供 */
+    public static int lastExitReasonCode() { return lastReasonCode; }
+
+    /** 系统因「应用更新 / 包状态变更」收尾杀进程 —— 不是崩溃，不需恢复动作 */
+    public static boolean packageUpdateExit() {
+        return lastReasonCode == REASON_PACKAGE_UPDATED
+                || lastReasonCode == REASON_PACKAGE_STATE_CHANGE;
+    }
+
     public static String status() {
         return "YEC 平台兼容 · " + (tier.isEmpty() ? "未安装" : tier)
                 + " · " + (pageSize.isEmpty() ? "页大小未知" : pageSize)
                 + " · 16KB 对齐 " + (soAligned() ? "已启用" : "未启用")
                 + " · 高版本加固 " + (highTier() ? "开启" : "关闭")
-                + " · 上次退出：" + lastExit();
+                + " · 上次退出：" + lastExit()
+                + (packageUpdateExit() ? "（系统包更新收尾，非崩溃）" : "");
     }
 
     /** 构建期常量：CI 侧 Rust 链接参数 16KB 对齐 + legacy packaging 由审计脚本保证 */
@@ -192,6 +211,8 @@ public final class YecPlatformCompat {
         return HIGH_TIER_SDK == 35 && receiverFlags() >= 0
                 && !reasonName(5).isEmpty()
                 && reasonName(3).contains("低内存")
-                && status().contains("平台兼容");
+                && status().contains("平台兼容")
+                && REASON_PACKAGE_UPDATED == 16
+                && REASON_PACKAGE_STATE_CHANGE == 15;
     }
 }

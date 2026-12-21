@@ -90,7 +90,19 @@ public class BaseActivity extends AppCompatActivity implements RefreshBus.Client
     /** 1.0.41：静态主题无动画时钟；触摸事件只告知帧调度区分点击/滑动解冻。 */
     @Override public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
         try { com.yuegchat.app.yec.Yec.get().onTouch(ev); } catch (Throwable ignored) {}
-        return super.dispatchTouchEvent(ev);
+        // 2.0.2：用户真实交互是首启稳定期放行的必要条件（轻量计数，不触发 IO）
+        try {
+            if (ev != null && ev.getAction() == android.view.MotionEvent.ACTION_DOWN)
+                com.yuegchat.app.yec.YecFirstLaunchGate.noteInteraction();
+        } catch (Throwable ignored) {}
+        try { return super.dispatchTouchEvent(ev); }
+        catch (Throwable t) {
+            try { com.yuegchat.app.yec.YecFirstLaunchGate.noteException(); }
+            catch (Throwable ignored) {}
+            try { com.yuegchat.app.core.AppLog.e("BaseActivity.dispatchTouchEvent", t); }
+            catch (Throwable ignored) {}
+            return true;
+        }
     }
 
 

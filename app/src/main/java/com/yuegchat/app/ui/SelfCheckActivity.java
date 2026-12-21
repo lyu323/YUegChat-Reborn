@@ -38,7 +38,7 @@ public class SelfCheckActivity extends BaseActivity {
         run();
         box.addView(UiKit.primaryButton(SelfCheckActivity.this, "复制自检报告", new View.OnClickListener() {
             @Override public void onClick(View v) {
-                StringBuilder sb = new StringBuilder("YUegChat 架构自检 · 2.0.1\n\n");
+                StringBuilder sb = new StringBuilder("YUegChat 架构自检 · 2.0.2\n\n");
                 for (String l : lines) sb.append(l).append('\n');
                 UiKit.copy(SelfCheckActivity.this, "自检报告", sb.toString());
             }
@@ -903,6 +903,35 @@ public class SelfCheckActivity extends BaseActivity {
                     + com.yuegchat.app.yushield.YuShield.VERSION + " · "
                     + com.yuegchat.app.yec.YecRuntime.get().installDetail()
                     + " · YU盾 报告含首启分期与本地库校验联动");
+        }});
+        safe("yec-202-gate", new Runnable() { @Override public void run() {
+            com.yuegchat.app.yec.YecFirstLaunchGate g =
+                    com.yuegchat.app.yec.YecFirstLaunchGate.get();
+            check("系统包更新收尾识别与首启零负载门控（更新后 10s 退出根治）",
+                    com.yuegchat.app.yec.YecFirstLaunchGate.selfTest()
+                    && com.yuegchat.app.core.YecExitContract.selfTest(),
+                    g.status() + " · 首启进程不拉起传输层/发现/同步/共享/轮询"
+                    + " · 放行需连续前台 20s + 用户交互 + 无异常 · 有限 15 次探测不永久轮询"
+                    + " · 系统更新收尾与 App 崩溃明确区分");
+        }});
+        safe("yec-202-timeline", new Runnable() { @Override public void run() {
+            String tl = com.yuegchat.app.yec.YecFirstLaunchGate.get().timeline();
+            check("首启时间线留痕与系统退出原因（下次退出可定位）",
+                    tl.contains("gate.init") && com.yuegchat.app.core.YecPlatformCompat.selfTest(),
+                    com.yuegchat.app.core.YecPlatformCompat.status()
+                    + " · 原因码 " + com.yuegchat.app.core.YecPlatformCompat.lastExitReasonCode()
+                    + " · 最近节点：" + tl.replace('\n', ' '));
+        }});
+        safe("yec-202-version", new Runnable() { @Override public void run() {
+            check("2.0.2 两系统联动与组件齐备",
+                    com.yuegchat.app.yec.Yec.VERSION.equals("YEC/2.0.2")
+                    && com.yuegchat.app.yushield.YuShield.VERSION.equals("YUS/2.0.2")
+                    && com.yuegchat.app.yec.YecRuntime.get().installDetail()
+                            .contains("/23 组件"),
+                    com.yuegchat.app.yec.Yec.VERSION + " · "
+                    + com.yuegchat.app.yushield.YuShield.VERSION + " · "
+                    + com.yuegchat.app.yec.YecRuntime.get().installDetail()
+                    + " · YU盾 报告含首启稳定期门控与退出证据");
         }});
         safe("crashlog", new Runnable() { @Override public void run() {
             boolean exists = new java.io.File(getFilesDir(), com.yuegchat.app.core.CrashLog.FILE).exists();

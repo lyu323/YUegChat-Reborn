@@ -83,7 +83,7 @@ disc = read(os.path.join(YEC, "YecDiscovery.java"))
 yec = read(os.path.join(YEC, "Yec.java"))
 selfcheck = read(os.path.join(JAVA, "com", "yuegchat", "app", "ui", "SelfCheckActivity.java"))
 disp = read(os.path.join(YEC, "YecDispatcher.java"))
-ok("ready 全组件成功后才置位", rt.find("init(\"YuShield\"") < rt.find("ready = installed >= 22"))
+ok("ready 全组件成功后才置位", rt.find("init(\"YuShield\"") < rt.find("ready = installed >= 23"))
 ok("无硬编码共享主密钥", "YEC-DEVICE-MASTER" not in disc)
 ok("身份解析失败不降级账号指纹", 'if (fp.isEmpty()) fp = YecCipher.fingerprint(account);' not in disc)
 ok("近场序号持久化", "persistSeq" in crypto and "nearSeqStatus" in crypto)
@@ -126,7 +126,7 @@ ft = read(os.path.join(JAVA, "com", "yuegchat", "app", "ui", "FileTransferActivi
 base = read(os.path.join(JAVA, "com", "yuegchat", "app", "core", "BaseActivity.java"))
 crypto = read(os.path.join(YEC, "YecCrypto.java"))
 constants = read(os.path.join(YEC, "YecConstants.java"))
-ok("YecMedia 接入统一安装契约", 'init("YecMedia"' in rt and "installed >= 22" in rt)
+ok("YecMedia 接入统一安装契约", 'init("YecMedia"' in rt and "installed >= 23" in rt)
 ok("YecMedia 加密索引与限额", "vaultSeal" in media and "vaultOpen" in media
    and "MEDIA_MAX_IMAGE" in media and "YecMetrics.get().mediaImported" in media)
 ok("媒体消息体带篡改拒绝", "decode(PREFIX" in media and "selfTest" in media)
@@ -154,7 +154,7 @@ dh = read(os.path.join(JAVA, "com", "yuegchat", "app", "data", "DataHub.java"))
 chat = read(os.path.join(JAVA, "com", "yuegchat", "app", "activities", "ChatActivity.java"))
 env = read(os.path.join(JAVA, "com", "yuegchat", "app", "net", "Envelope.java"))
 ok("YecSend 作为第 12 组件接入", 'init("YecSend"' in rt
-   and "installed >= 22" in rt and '"/22 组件' in rt and "YecSend.init" in rt)
+   and "installed >= 23" in rt and '"/23 组件' in rt and "YecSend.init" in rt)
 ok("统一发送状态机与 ACK 回写", "STATE_SENDING" in send and "STATE_DELIVERED" in send
    and "onAck" in send and "cancel(" in send and "selfTest" in send)
 ok("发送不再落库即假标已发送", "YecSend.submit" in chat
@@ -215,9 +215,9 @@ ok("关键指标持久化", "keyVaultFailures" in read(os.path.join(YEC, "YecMet
 ok("近场不可信隔离不派生报文", "unverifiedSkipped" in disc and "if (!p.verified)" in disc)
 ok("SAS 绑定交换公钥指纹", "YecCipher.fingerprint(pkMe)" in kx
    and "YecCipher.fingerprint(pkPeer)" in kx)
-ok("组件/自检/版本同步", '"/22 组件' in rt and "installed >= 22" in rt
+ok("组件/自检/版本同步", '"/23 组件' in rt and "installed >= 23" in rt
    and "YecKeyVault" in rt and "r.pass >= 49" in selfcheck
-   and "YEC/2.0.1" in yec_main)
+   and "YEC/2.0.2" in yec_main)
 ok("CI 拦截硬编码与直接杀进程", "YEC-DEVICE-MASTER" in read(
         os.path.join(ROOT, ".github", "workflows", "build.yml"))
    and "Process.killProcess(" not in strip_comments(java_all)
@@ -251,7 +251,7 @@ ok("VoIP 音频密钥协商与状态校验", "extraOf" in vs and "splitExtra" in
 ok("活跃页面栈与退出收敛", "activeCount" in guard
    and "onActivityCreated" in read(os.path.join(JAVA, "com", "yuegchat", "app", "App.java"))
    and "lifecycleCrash" in guard and "唯一活页" in guard)
-ok("YEC 设备检测与环境检测", 'init("YecDeviceEnv"' in rt and "installed >= 22" in rt
+ok("YEC 设备检测与环境检测", 'init("YecDeviceEnv"' in rt and "installed >= 23" in rt
    and "deviceFingerprint" in env and "RISK_HIGH" in env
    and "YecDeviceEnv.selfTest" in yec_main and "YecDeviceEnv" in selfcheck)
 ok("不做提权与利用", "killProcess" not in strip_comments(env)
@@ -277,8 +277,8 @@ ok("头像跨设备同步", "YECV1:" in pc and "peer_avatars" in pc
 ok("主叫端麦克风权限与音频诊断", "ensureAudioPermission" in va2
    and "retryAudio" in vm2 and "audioDiag" in vm2
    and "麦克风权限未授予" in vm2 and "focus" in va)
-ok("组件/自检/版本同步(1.0.53)", '"/22 组件' in rt and "installed >= 22" in rt
-   and "YecProfileCard" in rt and "2.0.0" in sc and "YEC/2.0.1" in yec_main)
+ok("组件/自检/版本同步(1.0.53)", '"/23 组件' in rt and "installed >= 23" in rt
+   and "YecProfileCard" in rt and "2.0.2" in sc and "YEC/2.0.2" in yec_main)
 
 # 11) 1.0.47：后端接口预留 / YU盾 / 收付款码 / 头像 / 连续扫码 / 音质
 be = read(os.path.join(YEC, "YecBackend.java"))
@@ -292,8 +292,8 @@ ok("后端接口预留在 YEC 且未启用", "interface YecBackendApi" in bea
    and "implements YecBackendApi" in be and "return false" in be
    and 'init("YecBackend"' in rt and "YecBackend.selfTest" in yec_main
    and "YEC 后端接口预留（暂未启用）" in sc)
-ok("YU盾 系统落地", 'VERSION = "YUS/2.0.1"' in ysh and "高危环境 root" in ysp
-   and 'init("YuShield"' in rt and "installed >= 22" in rt
+ok("YU盾 系统落地", 'VERSION = "YUS/2.0.2"' in ysh and "高危环境 root" in ysp
+   and 'init("YuShield"' in rt and "installed >= 23" in rt
    and "YU盾 防护系统（设备异常/Root 显示）" in sc
    and "YuShieldActivity" in read(os.path.join(ROOT, "app", "src", "main", "AndroidManifest.xml")))
 ok("Root 与环境异常显式显示", "rooted" in env and "riskLabel" in env
@@ -306,8 +306,8 @@ ok("头像双向同步与扫码连续识别", "YECV1R:" in pc and "answerTo" in 
    and "resumeScanning" in cs and "pauseScanning" in cs and "resumeScan" in qi)
 ok("VoIP 音质链路", "AcousticEchoCanceler" in vao and "JITTER_TARGET" in vao
    and "plcFrames" in vao and "enhance" in vao and "REORDER_WINDOW" in vao)
-ok("组件/自检/版本同步(1.0.53)", '"/22 组件' in rt and "installed >= 22" in rt
-   and "YuShield" in rt and "2.0.0" in sc and "YEC/2.0.1" in yec_main)
+ok("组件/自检/版本同步(1.0.53)", '"/23 组件' in rt and "installed >= 23" in rt
+   and "YuShield" in rt and "2.0.2" in sc and "YEC/2.0.2" in yec_main)
 
 # 12) 1.0.48：通话收尾/蓝牙路由/头像统一/就绪可观测/YU盾 状态分离
 vm3 = read(os.path.join(JAVA, "com", "yuegchat", "app", "voip", "VoipManager.java"))
@@ -328,7 +328,7 @@ ok("蓝牙/有线音频路由与音质诊断", "cycleAudioRoute" in vao3
 ok("头像统一尺寸与控制报文占位", "avatarView" in ps and "avatarView(this" in ca
    and "new LinearLayout.LayoutParams(dp(32), dp(32))" in ca
    and "controlPlaceholder" in mc3 and "[转账通知]" in mc3)
-ok("运行时就绪解耦与失败名单", "ready = installed >= 22" in rt
+ok("运行时就绪解耦与失败名单", "ready = installed >= 23" in rt
    and "installDetail" in rt and "failedComponents" in rt
    and "21 组件全量就绪与失败名单" in yec_main)
 ok("YU盾 环境异常与运行时状态分离", "envAnomaly" in ys3 and "runtimeNotice" in ys3
@@ -520,7 +520,7 @@ ok("1.0.53 两系统契约与自检齐备", '1.0.53 YEC 全局显示名与备注
    and 'YEC 全局显示名与备注闭环' in sc49
    and '会话内红包/转账/拍摄/转发契约' in sc49
    and 'YEC 1.0.53 会话能力联动' in ys52
-   and 'YEC/2.0.1' in yec_main and 'YUS/2.0.1' in ys52)
+   and 'YEC/2.0.2' in yec_main and 'YUS/2.0.2' in ys52)
 
 # 18) 1.0.54：真实视频面 / 对端环境共享 / 本地库校验 / 高版本兼容
 ve54 = read(os.path.join(JAVA, "com", "yuegchat", "app", "voip", "VoipVideoEngine.java"))
@@ -576,8 +576,8 @@ ok("1.0.54 两系统契约与自检齐备", '1.0.54 加密视频面与形态分�
    and '对端设备环境共享与 root 高危提醒' in sc49
    and '本地 SQL 与其它本地库完整性校验' in sc49
    and 'Android 15+/17 平台兼容与退出原因诊断' in sc49
-   and 'YEC/2.0.1' in yec_main and 'YUS/2.0.1' in ys52
-   and '2.0.1' in sc49)
+   and 'YEC/2.0.2' in yec_main and 'YUS/2.0.2' in ys52
+   and '2.0.2' in sc49)
 
 # 19) 1.0.55：崩溃修复 / 自动共享 / 深度 root 探测 / 复原拦截 / 心跳
 rp55 = read(os.path.join(YEC, "YecRootProbe.java"))
@@ -625,9 +625,9 @@ ok("1.0.55 本地库复原/拦截/追溯历史",
    and '本地库复原/拦截/追溯历史' in sc49
    and '1.0.55 本地库复原拦截与追溯' in yec_main)
 ok("1.0.55 两系统契约与版本齐备",
-   'YEC/2.0.1' in yec_main and 'YUS/2.0.1' in ys52
-   and '2.0.1' in sc49 and 'installed >= 22' in rt
-   and '"/22 组件' in rt and '21 组件全量就绪与失败名单' in sc49)
+   'YEC/2.0.2' in yec_main and 'YUS/2.0.2' in ys52
+   and '2.0.2' in sc49 and 'installed >= 23' in rt
+   and '"/23 组件' in rt and '21 组件全量就绪与失败名单' in sc49)
 
 # 20) 1.0.56：黄色预警分级 / 退出防护 / 两系统契约
 lg56 = read(os.path.join(JAVA, "com", "yuegchat", "app", "core", "MainLooperGuard.java"))
@@ -653,9 +653,9 @@ ok("1.0.56 自检异常修复与退出防护",
    and 'while (n < b.length' in dg55
    and '退出防护与主线程 IO 收敛' in sc49)
 ok("1.0.56 两系统契约与版本齐备",
-   'YEC/2.0.1' in yec_main and 'YUS/2.0.1' in ys52
-   and '2.0.1' in sc49 and 'installed >= 22' in rt
-   and '"/22 组件' in rt and 'warnCount' in ds55)
+   'YEC/2.0.2' in yec_main and 'YUS/2.0.2' in ys52
+   and '2.0.2' in sc49 and 'installed >= 23' in rt
+   and '"/23 组件' in rt and 'warnCount' in ds55)
 
 # 21) 1.0.57：自检异常修复 / 组合证据检测 / 音频降噪 / 领取回执 / 沉浸式通话
 ae57 = read(os.path.join(JAVA, "com", "yuegchat", "app", "voip", "VoipAudioEngine.java"))
@@ -703,8 +703,8 @@ ok("1.0.57 两系统检测规则版本联动",
    and '两系统检测规则版本联动与对端结论核对' in sc49
    and '1.0.57 两系统检测规则版本联动' in yec_main)
 ok("1.0.57 两系统契约与版本齐备",
-   'YEC/2.0.1' in yec_main and 'YUS/2.0.1' in ys52
-   and '2.0.1' in sc49 and 'installed >= 22' in rt)
+   'YEC/2.0.2' in yec_main and 'YUS/2.0.2' in ys52
+   and '2.0.2' in sc49 and 'installed >= 23' in rt)
 
 # 22) 1.0.58：位图生命周期守卫 / 内核驱动面检测
 bg58 = read(os.path.join(JAVA, "com", "yuegchat", "app", "core", "BitmapGuard.java"))
@@ -728,9 +728,9 @@ ok("1.0.58 内核驱动面检测与瞬时 root 识别",
    and '1.0.58 内核驱动面检测与瞬时 root 识别' in yec_main
    and '内核驱动面检测（DFRoot/DirtyFrag/LKM 越狱）' in sc49)
 ok("1.0.58 两系统契约与版本齐备",
-   'YEC/2.0.1' in yec_main and 'YUS/2.0.1' in ys52
-   and '2.0.1' in sc49 and 'devshare-rules/3' in ds55
-   and 'root-probe/1.0.58' in rp55 and 'installed >= 22' in rt)
+   'YEC/2.0.2' in yec_main and 'YUS/2.0.2' in ys52
+   and '2.0.2' in sc49 and 'devshare-rules/3' in ds55
+   and 'root-probe/1.0.58' in rp55 and 'installed >= 23' in rt)
 
 # 23) 2.0.0 新主线：退出硬契约 / 绘制静默隔离 / 永不裸奔
 ec20 = read(os.path.join(JAVA, "com", "yuegchat", "app", "core", "YecExitContract.java"))
@@ -749,8 +749,8 @@ ok("2.0.0 退出硬契约与绘制崩溃静默隔离",
    and '2.0.0 退出硬契约与绘制崩溃静默隔离' in yec_main
    and '退出硬契约与绘制崩溃静默隔离（X100 根治）' in sc49)
 ok("2.0.0 新主线版本与两系统齐备",
-   'YEC/2.0.1' in yec_main and 'YUS/2.0.1' in ys52
-   and '2.0.1' in sc49 and 'versionName \'2.0.1\'' in open('app/build.gradle',encoding='utf-8').read()
+   'YEC/2.0.2' in yec_main and 'YUS/2.0.2' in ys52
+   and '2.0.2' in sc49 and 'versionName \'2.0.2\'' in open('app/build.gradle',encoding='utf-8').read()
    and '2.0.0 新主线版本与两系统齐备' in yec_main
    and '2.0.0 新主线版本与两系统齐备' in sc49
    and '上次退出原因（系统记录）与平台兼容' in sc49)
@@ -773,19 +773,46 @@ ok("2.0.1 版本首启分期与主线程大事务剥离",
    and 'YecStartupScheduler.get().defer' in dg21
    and 'StartupGuard.install(this)' in ap21
    and ap21.find('StartupGuard.install(this)') < ap21.find('Yec.get().install(this)')
-   and 'YecKeyVault.master(App.this)' in ap21 and 'sched.defer' in ap21
-   and 'phaseTwoDelayMs' in ap21 and 'apply()' in sg21
+   and 'YecKeyVault.master(App.this)' in ap21 and 'gate.whenStable' in ap21
+   and 'YecFirstLaunchGate.trace' in ap21 and 'apply()' in sg21
    and 'FIRST_LAUNCH_GRACE_MS' in ec21 and 'inFirstLaunchGrace' in ec21
    and '2.0.1 版本首启分期与主线程大事务剥离' in yec_main
    and '版本首启分期与主线程大事务剥离（装新版过一会退出的根治）' in sc49)
 ok("2.0.1 两系统联动与组件齐备",
-   'YEC/2.0.1' in yec_main and 'YUS/2.0.1' in ys52
-   and '2.0.1' in sc49 and 'installed >= 22' in rt
+   'YEC/2.0.2' in yec_main and 'YUS/2.0.2' in ys52
+   and '2.0.2' in sc49 and 'installed >= 23' in rt
    and 'init("YecStartupScheduler"' in rt and 'init("YecStartupReport"' in rt
    and '2.0.1 两系统联动与版本一致' in yec_main
    and '2.0.1 两系统联动与组件齐备' in sc49
    and '首启分期与本地库校验联动' in ys52
-   and 'versionName \'2.0.1\'' in open('app/build.gradle',encoding='utf-8').read())
+   and 'versionName \'2.0.2\'' in open('app/build.gradle',encoding='utf-8').read())
+
+# 25) 2.0.2 系统包更新收尾 / 首启零负载门控 / 时间线
+fg22 = read(os.path.join(YEC, "YecFirstLaunchGate.java"))
+pc22 = read(os.path.join(JAVA, "com", "yuegchat", "app", "core", "YecPlatformCompat.java"))
+ap22 = read(os.path.join(JAVA, "com", "yuegchat", "app", "App.java"))
+ba22 = read(os.path.join(JAVA, "com", "yuegchat", "app", "core", "BaseActivity.java"))
+ec22 = read(os.path.join(JAVA, "com", "yuegchat", "app", "core", "YecExitContract.java"))
+ok("2.0.2 系统包更新收尾识别与首启零负载门控",
+   'first-launch-gate/2.0.2' in fg22 and 'STABLE_MS' in fg22
+   and 'MAX_PROBES' in fg22 and 'allowBackgroundWork()' in fg22
+   and 'whenStable(' in fg22 and 'noteInteraction' in fg22
+   and 'noteException' in fg22 and 'timeline()' in fg22
+   and 'REASON_PACKAGE_UPDATED = 16' in pc22 and 'packageUpdateExit()' in pc22
+   and 'lastExitReasonCode' in pc22 and 'quietRecovery' in ec22
+   and 'gate.whenStable' in ap22 and 'YecFirstLaunchGate.trace' in ap22
+   and 'noteInteraction' in ba22
+   and 'init("YecFirstLaunchGate"' in rt and 'installed >= 23' in rt
+   and '2.0.2 系统包更新收尾识别与首启零负载门控' in yec_main
+   and '系统包更新收尾识别与首启零负载门控（更新后 10s 退出根治）' in sc49)
+ok("2.0.2 首启时间线留痕与两系统联动",
+   'first-launch-gate/2.0.2' in fg22 and 'K_TRACE' in fg22
+   and 'gate.init' in fg22 and '首启稳定期门控与退出证据' in ys52
+   and '首启时间线留痕与系统退出原因（下次退出可定位）' in sc49
+   and '2.0.2 首启时间线与两系统联动' in yec_main
+   and 'YEC/2.0.2' in yec_main and 'YUS/2.0.2' in ys52
+   and '2.0.2' in sc49 and 'installed >= 23' in rt
+   and 'versionName \'2.0.2\'' in open('app/build.gradle',encoding='utf-8').read())
 
 print("\n== YEC 静态审计 ==")
 print("检查 %d 项 · 失败 %d" % (total[0], len(fails)))
