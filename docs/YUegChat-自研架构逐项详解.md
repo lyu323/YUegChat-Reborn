@@ -324,3 +324,39 @@ SelfCheckActivity / Yec.selfTest / yec_audit.py 只读以上状态做校验
 - `YecBackend` 仅接口预留，未启用；**无云服务、无中心账号体系**
 - 串行化把延后补装拉长到首启后约 20~40 秒逐步完成，是**有意的削峰**，期间功能逐步可用但不以退出进程为代价
 - 未做真机双机联调；验证依赖 CI 编译、180 项静态审计、dex 断言与真机截图反馈
+
+---
+
+## 附：2.0.9 逐项增补
+
+### 新增 2 类（design 包）逐项
+| 类 | 是什么 | 干什么用 | 和谁配合 | 核心度 |
+| --- | --- | --- | --- | --- |
+| `DesignTokens` | 语义令牌表（`yuegchat-design/2.0.9`） | 把 60+ 裸色值收口成 BG/SURFACE/TEXT/ACCENT/SUCCESS/WARNING/DANGER 等 12 类语义色 + 间距/圆角/字号/动效；`syncFromSystems()` 从两系统权威色源刷新 | `YecUiContract`、`YuShieldPolicy`、`UiKit` 主题 | ★★ |
+| `DesignSystem` | 主题引擎 + 语义组件工厂（`yuegchat-ui-arch/2.0.9`） | `apply()` 统一沉浸/主题/字号；`screen()` 建带 `statusLine` 的语义屏幕；`card`/`statusPill`/`primaryButton`/`row` 统一圆角内距；创建时 `noteAction("ui.screen")` 留痕 | `DesignTokens`、`YecUiContract`、`ScreenShareActivity`、`SelfCheckActivity` | ★★ |
+
+### 屏幕共享 3 类升级（原 ★ → ★★）
+- `YecScreenShare`（`yec-screenshare/2.0.9`）：新增 `fragment`/`onFragment` 分片协议、
+  `diagnosis()` 全链路诊断、`noteService/noteError/noteAudio` 状态回写、全局熵源、
+  `VOICE_PORT=47839`、`FRAG_PAYLOAD=1100`、`MAX_FRAME=512000`
+- `ScreenShareService`：`ACTION_PREPARE`（前台 Activity 启动 FGS）→
+  `ACTION_SESSION`（送对端地址后采集）两段式；复用 `jpegOut`/`reusablePacket`；
+  宽高取偶与 0 值兜底；`running` 先置位避免丢首帧
+- **`ScreenShareAudio`（新增第 4 类）**：独立双向伴随语音，16kHz/PCM20ms/GCM 域分离
+  `screen-voice`，端口 47839，`toggleMute()`；共享方与观看方都启动，实现"看屏幕+说话"
+- `ScreenShareActivity`：接入 `DesignSystem`，观看端 `onFragment` 重组、实时显示
+  `diagnosis()` + `ScreenShareAudio.status()`，静音按钮
+
+### 闪退治理落到哪几个组件
+`ChatActivity`（`POLL_MS=5000`、`startPolling/stopPolling`、`mix/mixStr` 滚动摘要、
+零 `sig.append`）、`YecLifecycleContract`（`yec-lifecycle/2.0.9`）、
+`ScreenShareService`（复用缓冲/熵源）、`ScreenShareActivity`（inBitmap 双缓冲）。
+
+### 两系统联动新增
+`YU盾` 报告 33 项，新增「YEC UI 架构与设计系统联动」「YEC 屏幕共享与伴随语音」；
+`YecUiContract` 新增 `designVersion()`/`semantic()`；`Yec` 自检 84 项（+2）、
+自检页 123 张卡片（+3）、审计 184 项（+4，第 32 组）。
+
+### 边界补充
+分片不重传（丢片即丢帧，下一帧 8fps 补上，无 FEC/ARQ）；伴随语音无 AEC/NLMS 前处理；
+UI 架构为渐进接管（核心页面已切换，其余仍走 `UiKit` 但语义色已由令牌统一）。

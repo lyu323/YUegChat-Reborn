@@ -245,3 +245,47 @@
 - H264 编码面为硬件 AVC + 加密分片，非完整编码器实现
 - `YecBackend` 仅接口预留，未启用；无云服务/账号体系
 - 未做真机双机联调；验证依赖 CI 编译、180 项静态审计、dex 断言与用户真机截图反馈
+
+---
+
+## 附：2.0.9 增补（微信式屏幕共享 / 低分配闪退根治 / 全新 UI 架构）
+
+### 新增 UI 架构层（第 8 层，置于应用/UI 层之下、贯穿全部页面）
+`com.yuegchat.app.design`：
+- **`DesignTokens`**（`yuegchat-design/2.0.9`）：语义色 12 类、间距 7 级、圆角 5 级、
+  字号 6 级、动效 3 档；`syncFromSystems()` 从 `YecUiContract` 动作色与
+  `YuShieldPolicy.levelColor` 刷新 ACCENT/SUCCESS/DANGER/WARNING/INFO
+- **`DesignSystem`**（`yuegchat-ui-arch/2.0.9`）：主题引擎 + 语义组件工厂
+  （`screen` / `card` / `statusPill` / `primaryButton` / `row`），
+  每次 `screen()` 记 `YecUiContract.noteAction("ui.screen")` 进 YEC 架构总线
+- `YecUiContract` 新增 `designVersion()` / `semantic(String)` 作为两个系统在 UI 层的映射入口
+- 已全量接入：`ScreenShareActivity`、`SelfCheckActivity`；其余页面经 `UiKit` 渐进接管
+- 分层：`DesignTokens → DesignSystem → YecUiContract → YuShieldPolicy → 页面`
+
+### 屏幕共享子系统升级（`yec-screenshare/2.0.9`）
+| 项 | 2.0.7 | 2.0.9 |
+| --- | --- | --- |
+| FGS 启动 | ACCEPT 信令（网络线程）拉起，后台受限 → 0 帧 | 前台 Activity 授权回调里 `prepare()`，`startForeground` 先就绪 |
+| 会话建立 | 启动服务同时采集 | `startService(ACTION_SESSION)` 送对端地址后开采集 |
+| 帧传输 | 整帧单包 UDP（MTU 分片 / 64000 上限）→ 黑屏 | 1100B 分片 + 按帧号重组 + GCM 认证 |
+| 语音 | 无 | `ScreenShareAudio` 双向伴随语音 UDP 47839（16kHz/20ms/GCM 域分离），可静音 |
+| 诊断 | 无 | `diagnosis()`：服务/会话/帧/分片/语音/失败原因，UI 实时显示 |
+| 分配 | 每帧 new SecureRandom / BAOS / DatagramPacket | 全局熵源 + 复用缓冲，inBitmap 双缓冲 |
+
+端口：语音通话 47836 / 视频通话 47837 / 屏幕帧 47838 / 屏幕伴随语音 47839。
+
+### 闪退治理（30~60s）
+`ChatActivity`：3s 且后台不停 → **5s + onResume/onPause 可见性门控**；全量
+`StringBuilder sig` → **滚动摘要 `mix/mixStr`（long）**，签名仅 `Long.toHexString`；
+`YecLifecycleContract` 升级 `yec-lifecycle/2.0.9`（低分配轮询/复用缓冲护栏）。
+
+### 数字口径更新
+- YU盾 报告项 **33**（+「YEC UI 架构与设计系统联动」「YEC 屏幕共享与伴随语音」）
+- 自检页卡片 **123**（+3 张 2.0.9）；`Yec.selfTest` ok 项 **84**（+2）
+- 静态审计 **184 项**（32 个分组，新增 2.0.9 组 4 项）
+- 版本：`YEC/2.0.9` / `YUS/2.0.9` / `yec-lifecycle/2.0.9`；
+  `yec-screenshare/2.0.9`；`yuegchat-design/2.0.9`；`yuegchat-ui-arch/2.0.9`
+
+### 版本演进补充
+**2.0.9**：微信式屏幕共享（前台启动 FGS/分片/伴随语音/诊断）、低分配轮询根治 30~60s 闪退、
+全新 UI 架构设计系统接入两系统。
