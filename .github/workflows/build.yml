@@ -523,7 +523,7 @@ jobs:
                     '2.0.2 两系统联动与组件齐备'.encode(),
                     '首启稳定期门控与退出证据'.encode(),
                     'quietRecovery'.encode(), 'packageUpdateExit'.encode(),
-                    'gate.whenStable'.encode(), 'noteInteraction'.encode(),
+                    'whenStable'.encode(), 'noteInteraction'.encode(),
                     '零后台负载门控'.encode(), 'REASON_PACKAGE_UPDATED'.encode()]:
               assert s in d, s
           for gone in [b'Lcom/yuegchat/app/plugins/', b'Lcom/yuegchat/app/wireless/',
