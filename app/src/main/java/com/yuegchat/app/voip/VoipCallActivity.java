@@ -35,6 +35,7 @@ public class VoipCallActivity extends BaseActivity implements VoipManager.Listen
     private LinearLayout incomingRow, activeRow;
     private LinearLayout muteBtn, speakerBtn, noiseBtn, volumeBtn, cameraBtn;
     private LinearLayout qualityBtn;
+    private TextView linkText;
     private VoipVideoPreview preview;
     private String peer = "";
     private boolean autoFinishing = false, video = false, diagExpanded = false;
@@ -116,6 +117,13 @@ public class VoipCallActivity extends BaseActivity implements VoipManager.Listen
         top.addView(stateText);
         timerText = UiKit.text(this, "", 14, UiKit.accent(this));
         top.addView(timerText);
+        // 2.0.5：QQ/微信式状态胶囊 —— 加密/编码/密钥来源一眼可见
+        linkText = UiKit.text(this, "", 10, com.yuegchat.app.yec.YecUiContract.OK);
+        linkText.setPadding(UiKit.dp(this, 8), UiKit.dp(this, 3), UiKit.dp(this, 8), UiKit.dp(this, 3));
+        linkText.setBackground(UiKit.round(0x552A2F3D, 10, this));
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(-2, -2);
+        llp.topMargin = UiKit.dp(this, 4);
+        top.addView(linkText, llp);
         // 摄像头控制与诊断收进顶部小按钮，不再占一大行
         LinearLayout tools = new LinearLayout(this);
         tools.setOrientation(LinearLayout.HORIZONTAL);
@@ -276,14 +284,14 @@ public class VoipCallActivity extends BaseActivity implements VoipManager.Listen
     /** 1.0.57：五个圆形操作按钮，微信/QQ 通话页同款 */
     private void bindAudioButtons(boolean isVideo) {
         final VoipAudioEngine a = VoipManager.get().audio();
-        muteBtn = roundBtn("🔇", "静音", UiKit.accent(this), new View.OnClickListener() {
+        muteBtn = roundBtn("🎙", "麦克风 开", UiKit.accent(this), new View.OnClickListener() {
             @Override public void onClick(View v) {
                 a.setMuted(!a.isMuted());
-                setBtnLabel(muteBtn, a.isMuted() ? "取消静音" : "静音");
-                setBtnIcon(muteBtn, a.isMuted() ? "🎙" : "🔇");
+                syncMuteButton();
                 UiKit.toast(VoipCallActivity.this, a.isMuted() ? "已静音" : "已恢复麦克风");
             }
         });
+        syncMuteButton();
         noiseBtn = roundBtn("🌫", "降噪·标准", UiKit.accent(this), new View.OnClickListener() {
             @Override public void onClick(View v) {
                 String mode = a.cycleNoiseMode();
@@ -324,6 +332,14 @@ public class VoipCallActivity extends BaseActivity implements VoipManager.Listen
                 VoipManager.get().hangup(VoipCallActivity.this); UiKit.back(VoipCallActivity.this);
             }
         }), equal());
+    }
+
+    /** 2.0.5：静音按钮明确显示当前状态，消除「一通话就默认静音」的语义歧义 */
+    private void syncMuteButton() {
+        if (muteBtn == null) return;
+        boolean m = VoipManager.get().audio().isMuted();
+        setBtnLabel(muteBtn, m ? "已静音" : "麦克风 开");
+        setBtnIcon(muteBtn, m ? "🔇" : "🎙");
     }
 
     private void toggleLocalVideo() {
@@ -466,8 +482,8 @@ public class VoipCallActivity extends BaseActivity implements VoipManager.Listen
 
     /** 一行摘要 / 展开全文，避免诊断文本把通话页刷成一大坨 */
     private void renderDiag() {
-        // 2.0.4：控制面协商可能在 Surface 创建之后才到达，这里补绑一次 H264 解码面
-        bindRemoteSurface();
+        // 2.0.5：绝不在这里绑解码面（每秒 onTick 会调），只在 surfaceCreated /
+        // 编码链路切换 / onState 变化时调 bindRemoteSurface()，防 MediaCodec 反复重建。
         if (audioText == null) return;
         try {
             String d = VoipManager.get().audioDiag();
@@ -475,8 +491,9 @@ public class VoipCallActivity extends BaseActivity implements VoipManager.Listen
             String vd = video ? "\n" + VoipManager.get().video().status() : "";
             if (diagExpanded) audioText.setText("音视频诊断（点击收起）：\n" + d + "\n" + st + vd);
             else {
-                String brief = st.length() > 60 ? st.substring(0, 60) + "…" : st;
-                audioText.setText("音视频诊断：" + brief + " · 点击展开");
+                String brief = st.length() > 48 ? st.substring(0, 48) + "…" : st;
+                String ks = VoipManager.get().keySourceName();
+                audioText.setText("诊断 · " + brief + " · 密钥 " + ks + " · 点击展开");
             }
         } catch (Throwable ignored) {}
     }
@@ -519,6 +536,10 @@ public class VoipCallActivity extends BaseActivity implements VoipManager.Listen
         incomingRow.setVisibility(incoming ? View.VISIBLE : View.GONE);
         activeRow.setVisibility(incoming ? View.GONE : View.VISIBLE);
         stateText.setText(info == null ? "" : info);
+        syncMuteButton();
+        bindRemoteSurface();
+        if (linkText != null) linkText.setText("🔒 端到端加密 · "
+                + VoipManager.get().codecName() + " · 密钥 " + VoipManager.get().keySourceName());
         if (state == VoipManager.ACTIVE && video && preview != null) try {
             ensureCameraThenPreview();
         } catch (Throwable ignored) {}
@@ -551,7 +572,8 @@ public class VoipCallActivity extends BaseActivity implements VoipManager.Listen
     }
     @Override public void onTick(long seconds) {
         if (timerText != null) timerText.setText(fmt(seconds));
-        renderDiag();
+        // 2.0.5：诊断展开时每秒刷新，折叠时每 3 秒一次，降低主线程字符串/绘制负担
+        if (diagExpanded || seconds % 3 == 0) renderDiag();
     }
 
     @Override protected void onResume() {

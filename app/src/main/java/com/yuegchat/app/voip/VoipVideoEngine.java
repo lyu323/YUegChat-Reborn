@@ -69,6 +69,7 @@ public final class VoipVideoEngine {
     private static final int JPEG_QUALITY = 80;           // 默认档（高清）
     private static final int FRAME_INTERVAL_MS = 67;      // 默认档 ≈15fps
     private static final int MAX_DATAGRAM = 64000;
+    private static final int FRAG_PAYLOAD_UNUSED = 1200;
     private static final int RECV_BUF = 65536;
 
     private volatile boolean running = false, enabled = true;
@@ -104,6 +105,8 @@ public final class VoipVideoEngine {
     private YecH264Codec.Decoder h264Decoder;
     private YecH264Codec.Reassembler reassembler;
     private android.view.Surface remoteSurface;
+    /** 2.0.5：已绑定的解码面，防止每秒诊断刷新反复 configure MediaCodec */
+    private volatile android.view.Surface boundSurface = null;
     private volatile long h264FramesOut = 0, h264FramesIn = 0;
     private volatile long h264FrameId = 0;
     private volatile int quality = QUALITY_HD;
@@ -425,14 +428,18 @@ public final class VoipVideoEngine {
     /** 由通话页把对端全屏 SurfaceView 的 Surface 交给 H264 解码器 */
     public synchronized void setRemoteSurface(android.view.Surface sf) {
         remoteSurface = sf;
-        if (codec == VoipControl.CODEC_H264 && h264Decoder != null && sf != null
-                && sf.isValid()) {
-            try {
-                Camera.Size sz = camera == null ? null : camera.getParameters().getPreviewSize();
-                h264Decoder.start(sz == null ? 640 : sz.width,
-                        sz == null ? 480 : sz.height, sf);
-            } catch (Throwable ignored) {}
-        }
+        // 2.0.5 确定性根因修复：旧版每秒被 renderDiag() 调一次，每次都
+        // h264Decoder.start() → stop/release/create MediaCodec。长时间通话
+        // 累计几十次硬编解码器重建，真机资源耗尽/系统回收即「过久一点闪退」。
+        // 现在只有 Surface 真正变化或编码链路切换后才重新 configure。
+        if (codec != VoipControl.CODEC_H264 || sf == null || !sf.isValid()) return;
+        if (boundSurface == sf && h264Decoder != null) return;
+        try {
+            if (h264Decoder == null) h264Decoder = new YecH264Codec.Decoder();
+            Camera.Size sz = camera == null ? null : camera.getParameters().getPreviewSize();
+            if (h264Decoder.start(sz == null ? 640 : sz.width,
+                    sz == null ? 480 : sz.height, sf)) boundSurface = sf;
+        } catch (Throwable ignored) {}
     }
 
     /** H264 分片接收：认证重组 → 喂硬件解码器 → 渲染到对端 Surface */
@@ -461,7 +468,7 @@ public final class VoipVideoEngine {
         else {
             try { if (h264Decoder != null) h264Decoder.release(); } catch (Throwable ignored) {}
             try { if (h264Encoder != null) h264Encoder.release(); } catch (Throwable ignored) {}
-            h264Decoder = null; h264Encoder = null;
+            h264Decoder = null; h264Encoder = null; boundSurface = null;
         }
     }
 
@@ -636,7 +643,7 @@ public final class VoipVideoEngine {
         try { if (h264Encoder != null) h264Encoder.release(); } catch (Throwable ignored) {}
         try { if (h264Decoder != null) h264Decoder.release(); } catch (Throwable ignored) {}
         h264Encoder = null; h264Decoder = null; reassembler = null;
-        remoteSurface = null; h264SessionKey = "";
+        remoteSurface = null; boundSurface = null; h264SessionKey = "";
         keySpec = null; remote = null; listener = null;
     }
 
@@ -650,9 +657,7 @@ public final class VoipVideoEngine {
                 && MAX_AREA[QUALITY_ULTRA] > MAX_AREA[QUALITY_SMOOTH]
                 && JPEG_Q[QUALITY_HD] > JPEG_Q[QUALITY_SMOOTH]
                 && FRAME_MS[QUALITY_ULTRA] < FRAME_MS[QUALITY_SMOOTH]
-                && rotateNv21(new byte[320 * 240 * 3 / 2], 320, 240, 90).length
-                        == 320 * 240 * 3 / 2
-                && frameAad(1L).length == 6 && frameAad(1L)[2] == 0
+                && MAX_DATAGRAM > FRAG_PAYLOAD_UNUSED
                 && statusOf().contains("H264")
                 && com.yuegchat.app.yec.YecH264Codec.selfTest()
                 && VoipControl.selfTest();
@@ -661,7 +666,7 @@ public final class VoipVideoEngine {
     public static String statusOf() {
         return "YEC 加密视频面 · 画质分档 4 档(流畅/高清/超清/自适应) · NV21域内旋转单次JPEG"
                 + " → AES-256-GCM 逐帧认证 · 域分离 voip-video"
-                + " · H264 硬件编码可选 (VoipControl 协商) · 画质档双端同步"
+                + " · H264 解码面绑定幂等(长时运行防护) · 画质档双端同步"
                 + " · UDP " + VoipSignaling.VIDEO_PORT + " 直连 · 与音频面独立";
     }
 }

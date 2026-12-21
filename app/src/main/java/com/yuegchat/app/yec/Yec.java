@@ -38,7 +38,7 @@ import com.yuegchat.app.core.RustCore;
  */
 public final class Yec {
 
-    public static final String VERSION = "YEC/2.0.4";
+    public static final String VERSION = "YEC/2.0.5";
 
     /** RFC 5869 HKDF-SHA256 与本工程 info 拼接的固定测试向量（与实现独立算出） */
     public static final String KAT_DERIVE =
@@ -400,7 +400,7 @@ public final class Yec {
         }});
         ok(r, "21 组件全量就绪与失败名单可观测", new Check() { @Override public boolean run() {
             return YecRuntime.get().installedCount() >= 21
-                    && YecRuntime.get().installDetail().contains("/26 组件")
+                    && YecRuntime.get().installDetail().contains("/27 组件")
                     && YecRuntime.get().failedComponents() != null;
         }});
         ok(r, "YEC 后端接口预留（未启用）", new Check() { @Override public boolean run() {
@@ -600,6 +600,27 @@ public final class Yec {
                     && com.yuegchat.app.yec.YecDbGuard.ruleSignature()
                             .contains("dbguard/1.0.57-critical")
                     && com.yuegchat.app.yushield.YuShieldPolicy.W_BACKEND >= 0;
+        }});
+        ok(r, "2.0.5 通话密钥三级兜底与音频链路（无声根治）", new Check() { @Override public boolean run() {
+            return com.yuegchat.app.voip.VoipCallKey.selfTest()
+                    && com.yuegchat.app.voip.VoipAudioEngine.selfTest()
+                    && com.yuegchat.app.voip.VoipSignaling.selfTest()
+                    && com.yuegchat.app.voip.VoipCallKey.statusOf().contains("三级")
+                    && com.yuegchat.app.voip.VoipAudioEngine.statusOf()
+                            .contains("自发自收");
+        }});
+        ok(r, "2.0.5 时间线白名单与长时运行防护", new Check() { @Override public boolean run() {
+            return YecFirstLaunchGate.selfTest()
+                    && YecFirstLaunchGate.get().pinnedCount() <= 16
+                    && YecFirstLaunchGate.get().rollingCount() <= 24
+                    && com.yuegchat.app.voip.VoipVideoEngine.statusOf()
+                            .contains("绑定幂等");
+        }});
+        ok(r, "2.0.5 两系统联动与组件齐备", new Check() { @Override public boolean run() {
+            return versionPairConsistent()
+                    && YecRuntime.get().installDetail().contains("/27 组件")
+                    && com.yuegchat.app.core.YecExitContract.selfTest()
+                    && com.yuegchat.app.yushield.YuShield.selfTest();
         }});
         ok(r, "2.0.4 通话质量协商与 H264 编码面", new Check() { @Override public boolean run() {
             return com.yuegchat.app.voip.VoipControl.selfTest()

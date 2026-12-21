@@ -41,9 +41,14 @@ public final class VoipVideoPreview {
         remote.setScaleType(ImageView.ScaleType.CENTER_CROP);
         root.addView(remote, new FrameLayout.LayoutParams(-1, heightPx));
 
-        waiting = UiKit.text(c, "等待对方画面…\n（接通后经 YEC 加密视频帧直连）", 12, UiKit.TEXT_SUB);
+        // 2.0.5：QQ/微信式等待态 —— 居中胶囊提示，不再是一大块散字压在黑屏上
+        waiting = UiKit.text(c, "等待对方画面…\n接通后经 YEC 加密视频帧直连", 12, UiKit.TEXT_SUB);
         waiting.setGravity(Gravity.CENTER);
-        root.addView(waiting, new FrameLayout.LayoutParams(-1, heightPx));
+        waiting.setPadding(UiKit.dp(c, 18), UiKit.dp(c, 12), UiKit.dp(c, 18), UiKit.dp(c, 12));
+        waiting.setBackground(UiKit.round(0x661C2333, 14, c));
+        FrameLayout.LayoutParams wlp = new FrameLayout.LayoutParams(-2, -2);
+        wlp.gravity = Gravity.CENTER;
+        root.addView(waiting, wlp);
 
         // 1.0.57：微信/QQ 式画中画 —— 本机小窗固定右下角（旧版在右上角，
         // 与大画面顶部状态栏互相挤压，实机出现「画面被切成几块」的观感）
@@ -57,10 +62,11 @@ public final class VoipVideoPreview {
         root.addView(local, lp);
 
         hint = UiKit.text(c, "视频画面 · 等待接通", 10, UiKit.C_FFFFFF);
-        hint.setPadding(UiKit.dp(c, 10), UiKit.dp(c, 6), UiKit.dp(c, 10), UiKit.dp(c, 6));
-        hint.setBackgroundColor(0xAA0A0E17);
-        FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(-1, -2);
-        hp.gravity = Gravity.TOP;
+        hint.setPadding(UiKit.dp(c, 12), UiKit.dp(c, 6), UiKit.dp(c, 12), UiKit.dp(c, 6));
+        hint.setBackground(UiKit.round(0xAA0A0E17, 12, c));
+        FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(-2, -2);
+        hp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        hp.topMargin = UiKit.dp(c, 6);
         root.addView(hint, hp);
     }
 
@@ -72,8 +78,9 @@ public final class VoipVideoPreview {
             sp.height = -1; remoteSurface.setLayoutParams(sp);
             FrameLayout.LayoutParams rp = (FrameLayout.LayoutParams) remote.getLayoutParams();
             rp.height = -1; remote.setLayoutParams(rp);
+            // 2.0.5：全屏时等待胶囊保持居中，不再被拉成一整屏高
             FrameLayout.LayoutParams wp = (FrameLayout.LayoutParams) waiting.getLayoutParams();
-            wp.height = -1; waiting.setLayoutParams(wp);
+            wp.height = -2; wp.gravity = Gravity.CENTER; waiting.setLayoutParams(wp);
             root.setBackgroundColor(0xFF080B14);
         } catch (Throwable ignored) {}
     }

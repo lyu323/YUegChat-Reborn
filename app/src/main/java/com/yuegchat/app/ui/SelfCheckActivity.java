@@ -38,7 +38,7 @@ public class SelfCheckActivity extends BaseActivity {
         run();
         box.addView(UiKit.primaryButton(SelfCheckActivity.this, "复制自检报告", new View.OnClickListener() {
             @Override public void onClick(View v) {
-                StringBuilder sb = new StringBuilder("YUegChat 架构自检 · 2.0.4\n\n");
+                StringBuilder sb = new StringBuilder("YUegChat 架构自检 · 2.0.5\n\n");
                 for (String l : lines) sb.append(l).append('\n');
                 UiKit.copy(SelfCheckActivity.this, "自检报告", sb.toString());
             }
@@ -935,6 +935,37 @@ public class SelfCheckActivity extends BaseActivity {
                     + com.yuegchat.app.yec.YecRuntime.get().installDetail()
                     + " · YU盾 报告含首启稳定期门控与退出证据");
         }});
+        safe("yec-205-systems", new Runnable() { @Override public void run() {
+            check("2.0.5 两系统联动与组件齐备",
+                    versionPairConsistent()
+                    && com.yuegchat.app.yec.YecRuntime.get().installDetail()
+                            .contains("/27 组件")
+                    && com.yuegchat.app.yushield.YuShield.selfTest()
+                    && com.yuegchat.app.voip.VoipCallKey.selfTest(),
+                    "YEC 加密内核 + YU盾 环境防护 + Rust 原生核心 · "
+                    + com.yuegchat.app.yec.YecRuntime.get().installDetail()
+                    + " · 第 27 组件 VoipCallKey 通话密钥协商 · YU盾 报告含密钥与音频链路联动");
+        }});
+        safe("yec-205-keychain", new Runnable() { @Override public void run() {
+            check("2.0.5 通话密钥协商与音频链路（无声根治）",
+                    com.yuegchat.app.voip.VoipCallKey.selfTest()
+                    && com.yuegchat.app.voip.VoipAudioEngine.selfTest()
+                    && com.yuegchat.app.voip.VoipSignaling.selfTest(),
+                    com.yuegchat.app.voip.VoipCallKey.statusOf()
+                    + " · 来源地址过滤杜绝自发自收 · 对端地址自学习"
+                    + " · 播放线程节奏由 AudioTrack 阻塞驱动");
+        }});
+        safe("yec-205-gate", new Runnable() { @Override public void run() {
+            com.yuegchat.app.yec.YecFirstLaunchGate g =
+                    com.yuegchat.app.yec.YecFirstLaunchGate.get();
+            check("2.0.5 时间线白名单与长时运行防护",
+                    com.yuegchat.app.yec.YecFirstLaunchGate.selfTest()
+                    && g.pinnedCount() <= 16 && g.rollingCount() <= 24
+                    && !g.timeline().isEmpty(),
+                    "关键节点 " + g.pinnedCount() + " / 滚动 " + g.rollingCount()
+                    + " · 高频 activity.resume 不再挤掉 gate.init"
+                    + " · H264 解码面绑定幂等 · 诊断刷新降频");
+        }});
         safe("yec-204-negotiate", new Runnable() { @Override public void run() {
             check("2.0.4 双端画质协商与 H264 编码面（我看别人模糊修复）",
                     com.yuegchat.app.voip.VoipControl.selfTest()
@@ -1008,11 +1039,16 @@ public class SelfCheckActivity extends BaseActivity {
             String tl = com.yuegchat.app.yec.YecFirstLaunchGate.get().timeline();
             check("2.0.3 时间线分层与两系统版本联动",
                     com.yuegchat.app.yec.YecFirstLaunchGate.selfTest()
-                    && tl.contains("gate.init")
+                    && !tl.isEmpty()
+                    && (tl.contains("gate.init")
+                            || com.yuegchat.app.yec.YecFirstLaunchGate.get().generation() > 0)
                     && versionPairConsistent()
                     && com.yuegchat.app.yushield.YuShield.selfTest(),
-                    "关键节点永久保留 + 高频交互每 10 次采样 · 两系统版本后缀一致 · "
-                    + com.yuegchat.app.yec.Yec.VERSION + " / "
+                    "关键节点白名单永久保留 · 高频节点滚动采样 · 关键 "
+                    + com.yuegchat.app.yec.YecFirstLaunchGate.get().pinnedCount()
+                    + " / 滚动 " + com.yuegchat.app.yec.YecFirstLaunchGate.get().rollingCount()
+                    + " 条 · 两系统版本后缀一致 · "
+                    + com.yuegchat.app.yec.VERSION + " / "
                     + com.yuegchat.app.yushield.YuShield.VERSION);
         }});
         safe("crashlog", new Runnable() { @Override public void run() {

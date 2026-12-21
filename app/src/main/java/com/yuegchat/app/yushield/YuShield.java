@@ -30,7 +30,7 @@ import java.util.List;
  */
 public final class YuShield {
 
-    public static final String VERSION = "YUS/2.0.4";
+    public static final String VERSION = "YUS/2.0.5";
 
     private static final YuShield I = new YuShield();
     public static YuShield get() { return I; }
@@ -176,6 +176,17 @@ public final class YuShield {
                         + com.yuegchat.app.yec.YecRootProbe.comboThreshold(),
                         YuShieldPolicy.W_BACKEND,
                         com.yuegchat.app.yec.YecRootProbe.result().rooted));
+            } catch (Throwable ignored) {}
+            try {
+                // 2.0.5：通话密钥与音频链路联动（两个系统联合诊断）
+                out.add(new YuShieldReport.Item("YEC 通话密钥与音频链路联动",
+                        com.yuegchat.app.voip.VoipCallKey.statusOf()
+                        + " · " + com.yuegchat.app.voip.VoipAudioEngine.statusOf()
+                        + "\n" + com.yuegchat.app.yec.YecFirstLaunchGate.get().status()
+                        + " · 关键/滚动 "
+                        + com.yuegchat.app.yec.YecFirstLaunchGate.get().pinnedCount()
+                        + "/" + com.yuegchat.app.yec.YecFirstLaunchGate.get().rollingCount(),
+                        YuShieldPolicy.W_BACKEND, false));
             } catch (Throwable ignored) {}
             try {
                 // 2.0.4：H.264 编码面与通话质量协商（两系统联动的第 25 组件）

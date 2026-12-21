@@ -81,9 +81,10 @@ public final class VoipManager {
             info = video ? "正在发起加密视频通话…" : "正在呼叫…";
             remoteAddr = "";
         }
-        String me = SessionManager.getInstance(c).getAccountId();
+        // 2.0.5：不再用「对方接听后将无法解密音频」误导用户 ——
+        // VoipCallKey 有三级兜底，接通后两端必然派生出同一把会话密钥。
         if (!SecureSession.has(c, to)) {
-            info = "未与该联系人建立加密会话密钥，对方接听后将无法解密音频";
+            info = "正在协商加密通话密钥（X25519 / 信令兜底）…";
         }
         String host = com.yuegchat.app.nearby.LanHub.get(c).localIp();
         String pub = com.yuegchat.app.utils.YuegKeyExchange.publicHex(c);
@@ -186,6 +187,7 @@ public final class VoipManager {
                 com.yuegchat.app.utils.YuegKeyExchange.publicHex(app),
                 videoCall ? "V" : "A");
         VoipSignaling.send(app, to, VoipSignaling.ACCEPT, cid, mine);
+        ensureVoipKey(app, peer, addr);
         startAudio(app, addr);
         startTicker();
         publishControl(app);
@@ -226,25 +228,30 @@ public final class VoipManager {
         activeAt = 0L;
     }
 
-    /** 由对端信令里的 X25519 公钥派生专用通话密钥（两端的 shared 相同） */
+    /** 2.0.5：由信令里的 X25519 公钥 + callId 走 VoipCallKey 三级兜底派生通话密钥 */
     private void ensureVoipKey(Context c, String who, String extra) {
         try {
             String[] e = VoipSignaling.splitExtra(extra);
-            if (e[2] == null || e[2].length() != 64) return;
-            String shared = com.yuegchat.app.utils.YuegKeyExchange.sharedWith(c, e[2]);
-            if (shared.length() != 64) return;
-            String me = SessionManager.getInstance(c).getAccountId();
-            byte[] k = com.yuegchat.app.yec.YecCipher.derive(shared,
-                    com.yuegchat.app.core.RustCore.canonical(me, who).getBytes("UTF-8"),
-                    "voip", 0, "x25519-call");
-            voipKey = android.util.Base64.encodeToString(k,
-                    android.util.Base64.URL_SAFE | android.util.Base64.NO_WRAP);
+            String cid;
+            synchronized (this) { cid = callId; }
+            String k = com.yuegchat.app.voip.VoipCallKey.derive(c, who, cid,
+                    e[2], com.yuegchat.app.utils.YuegKeyExchange.publicHex(c));
+            if (!k.isEmpty()) voipKey = k;
         } catch (Throwable t) {
             com.yuegchat.app.core.AppLog.e("VoipManager.ensureVoipKey", t);
         }
     }
 
+    /** 2.0.5：通话页展示当前密钥来源（无声问题可一眼定位） */
+    public String keySourceName() {
+        return com.yuegchat.app.voip.VoipCallKey.sourceName(
+                com.yuegchat.app.voip.VoipCallKey.lastSource());
+    }
+
     private void startAudio(Context c, String addr) {
+        // 2.0.5：启动前再用当前信令 extra 重试一次密钥派生（ACCEPT/INVITE 可能漏过）
+        if (voipKey.isEmpty() && addr != null && !addr.isEmpty())
+            ensureVoipKey(c, peer, addr);
         String key = voipKey;
         boolean fallback = false;
         if (key == null || key.isEmpty()) {
@@ -263,7 +270,7 @@ public final class VoipManager {
         }
         if (key == null || key.isEmpty()) {
             setAudioDiag("无共享通话密钥 · 音频未启动");
-            info = "无会话密钥，音频未启动（需双方同版本并能交换 X25519 公钥，或先导入同一密钥）";
+            info = "通话密钥协商失败，音频未启动（可下拉重试或导入会话密钥）";
             return;
         }
         String[] e = VoipSignaling.splitExtra(addr);
@@ -308,7 +315,7 @@ public final class VoipManager {
             // 1.0.54：视频通话接通后立即挂上加密视频收发面（若画面区已就绪）
             if (videoCall) startVideo(c, key);
             lastPeerSeen = System.currentTimeMillis();
-            setAudioDiag("密钥 " + (fallback ? "会话密钥兜底" : "X25519 协商")
+            setAudioDiag("密钥 " + keySourceName() + (fallback ? "（临时兜底）" : "")
                     + " · 对端 " + ip + ":" + port + " · " + audio.status()
                     + (videoCall ? "\n" + video.status() : ""));
         } catch (Throwable t) {

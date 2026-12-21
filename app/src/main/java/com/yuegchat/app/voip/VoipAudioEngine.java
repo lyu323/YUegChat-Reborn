@@ -117,6 +117,9 @@ public final class VoipAudioEngine {
     private volatile long echoSuppressed = 0;
     /** 2.0.3：噪声门增益平滑状态（消除抽气/断续）与残余回声 NLP 计数 */
     private volatile int plcStreak = 0, playedStreak = 0;
+    /** 2.0.5：本机地址集合，用于杜绝 UDP 自发自收（我说话只听到我的声音） */
+    private volatile java.util.Set<InetAddress> selfIps = java.util.Collections.emptySet();
+    private volatile long selfRejected = 0, remoteLearned = 0;
     private volatile float nsSmoothed = 1f;
     private volatile long nlpFrames = 0;
     /** 2.0.3：高通截止提高与双讲检测阈值（契约常量，自检可验） */
@@ -136,6 +139,7 @@ public final class VoipAudioEngine {
                 + " AGC " + (agcOn ? "平台" : (swAgcOn ? "软件自适应" : "平台未提供"))
                 + " / 回声抑制 " + echoSuppressed
                 + " / 残余NLP " + nlpFrames
+                + " / 自发自收拦截 " + selfRejected + " / 地址自学习 " + remoteLearned
                 + " · 降噪 " + noiseModeName(noiseMode)
                 + " / 接收音量 " + volumePercent + "%"
                 + " / 增益 " + String.format(java.util.Locale.getDefault(), "%.2f", playGain)
@@ -244,6 +248,7 @@ public final class VoipAudioEngine {
         return "YEC 加密音频面 · 四档降噪(标准/安静/强降噪/深度抑噪) · 平台AEC+软件NLMS"
                 + " · 残余回声NLP与双讲检测 · 高通去直流 · 噪声门平滑 · 软件AGC与软限幅"
                 + " · 自适应抖动缓冲 + 播放节奏去双重等待(没有声音根治)"
+                + " · 自发自收地址过滤 + 对端地址自学习"
                 + " · UDP " + VoipSignaling.AUDIO_PORT + " 直连";
     }
 
@@ -290,6 +295,9 @@ public final class VoipAudioEngine {
         nsSmoothed = 1f; nlpFrames = 0;
         echoCancel.reset();
         seenWindow = new boolean[REORDER_WINDOW];
+        selfIps = collectSelfIps();
+        selfRejected = 0; remoteLearned = 0;
+        muted = false;   // 2.0.5：每次通话显式复位，绝不继承上次的静音态
         synchronized (jitter) { jitter.clear(); }
 
         int minRec = AudioRecord.getMinBufferSize(SAMPLE_RATE,
@@ -404,7 +412,8 @@ public final class VoipAudioEngine {
                         if (muted) Arrays.fill(pcm, (byte) 0);
                         else enhanceCapture(pcm);   // 1.0.49 软件AEC + NS + AGC
                         byte[] frame = sealFrame(pcm);
-                        if (frame != null && socket != null && remote != null) {
+                        if (frame != null && socket != null && remote != null
+                                && !isSelfAddress(remote)) {
                             socket.send(new DatagramPacket(frame, frame.length, remote, remotePort));
                             framesSent++;
                         }
@@ -424,9 +433,17 @@ public final class VoipAudioEngine {
                         if (ds == null) break;
                         DatagramPacket p = new DatagramPacket(buf, buf.length);
                         ds.receive(p);
+                        // 2.0.5：来自本机/回环/未指定地址的帧一律丢弃。
+                        // 这是「我说话只听到我的声音，对面的没有声音」的直接原因：
+                        // 信令交换出的 remote 指到本机地址时，自己发的加密帧被自己
+                        // 收回来播放，形成只听得到自己的回环，对端反而收不到。
+                        if (isSelfAddress(p.getAddress())) { selfRejected++; continue; }
                         byte[] pcm = openFrame(p.getData(), p.getLength());
-                        if (pcm != null) { enqueue(lastFrameSeq, pcm); framesRecv++; }
-                        else framesRejected++;
+                        if (pcm != null) {
+                            // GCM 已认证 → 该来源就是真正的对端；地址自学习修好「发N/收0」
+                            learnRemote(p.getAddress(), p.getPort());
+                            enqueue(lastFrameSeq, pcm); framesRecv++;
+                        } else framesRejected++;
                     } catch (java.net.SocketTimeoutException e) {
                         // 500ms 超时用于检查 running
                     } catch (Throwable t) {
@@ -441,6 +458,7 @@ public final class VoipAudioEngine {
                 byte[] prev = null;
                 while (running) {
                     byte[] pcm = dequeue();
+                    boolean fromNetwork = pcm != null;
                     if (pcm == null) {
                         // 2.0.4 确定性根因修复：旧版这里在 AudioTrack.write 之后又
                         // sleep(FRAME_MS)，write 本身按采样率阻塞消费，二者叠加使
@@ -474,16 +492,58 @@ public final class VoipAudioEngine {
                             jitterTarget--; playedStreak = 0;
                         }
                     }
-                    // 播放帧作为回声参考信号喂给 NLMS
-                    echoCancel.offer(pcm);
+                    // 2.0.5：只有真实对端帧才作为 AEC 回声参考。
+                    // PLC 衰减帧是本机生成的，旧版把它喂给 NLMS 会让滤波器
+                    // 把「自己的声音」当参考减掉，产生金属嘈杂/侧音感。
+                    if (fromNetwork) echoCancel.offer(pcm);
                     try {
                         AudioTrack at = track;
                         if (at != null) at.write(pcm, 0, pcm.length);
+                        else try { Thread.sleep(FRAME_MS); } catch (Throwable ignored) {}
                     } catch (Throwable ignored) {}
                 }
             }
         }, "voip-play");
         sendThread.start(); recvThread.start(); playThread.start();
+    }
+
+    /** 2.0.5：收集本机所有 IPv4，用于识别自发自收 */
+    private static java.util.Set<InetAddress> collectSelfIps() {
+        java.util.Set<InetAddress> out = new java.util.HashSet<InetAddress>();
+        try {
+            java.util.Enumeration<java.net.NetworkInterface> ns =
+                    java.net.NetworkInterface.getNetworkInterfaces();
+            while (ns != null && ns.hasMoreElements()) {
+                java.util.Enumeration<InetAddress> as = ns.nextElement().getInetAddresses();
+                while (as.hasMoreElements()) {
+                    InetAddress a = as.nextElement();
+                    if (a instanceof java.net.Inet4Address) out.add(a);
+                }
+            }
+        } catch (Throwable ignored) {}
+        return out;
+    }
+
+    private boolean isSelfAddress(InetAddress a) {
+        if (a == null) return true;
+        try {
+            if (a.isAnyLocalAddress() || a.isLoopbackAddress()
+                    || a.isLinkLocalAddress() || a.isMulticastAddress()) return true;
+            for (InetAddress x : selfIps) if (x.equals(a)) return true;
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+    /** 2.0.5：收到已认证帧时把发送目标修正为真实对端地址（类似 peer reflexive candidate） */
+    private void learnRemote(InetAddress src, int port) {
+        if (isSelfAddress(src)) return;
+        try {
+            if (remote == null || !remote.equals(src)) {
+                remote = src;
+                if (port > 0) remotePort = port;
+                remoteLearned++;
+            }
+        } catch (Throwable ignored) {}
     }
 
     /** 按 seq 插入重排；过旧/超窗口帧丢弃 */
@@ -734,7 +794,8 @@ public final class VoipAudioEngine {
                 && AEC_WARMUP_FRAMES > 0
                 && FRAME_BYTES == 640 && JITTER_MIN > 0
                 && JITTER_ADAPT_MAX > JITTER_MIN && SOCKET_RCVBUF >= 65536
-                && !"".equals(statusOf());
+                && statusOf().contains("自发自收")
+                && VoipCallKey.selfTest();
     }
 
     public synchronized void stop() {

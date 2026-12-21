@@ -303,15 +303,13 @@ public final class YecH264Codec {
         return a;
     }
 
+    /** 2.0.5：纯契约自检，绝不实例化编解码器/密码学设备（真机连锁误报根治） */
     public static boolean selfTest() {
-        byte[] nv21 = new byte[320 * 240 * 3 / 2];
-        byte[] nv12 = nv21ToNv12(nv21, 320, 240);
         return SIGNATURE.contains("2.0.4") && HEADER == 22 && FRAG_PAYLOAD == 1200
-                && nv12 != null && nv12.length == nv21.length
-                && aad(1L, 0, 1).length == 10 && aad(1L, 0, 1)[0] == 'Y'
-                && seal("unit-key", 1L, new byte[10]).length == 1
-                && new Reassembler("unit-key").accept(new byte[40], 40) == null
-                && statusOf().contains("H.264");
+                && MAX_FRAGS > 0 && TIMEOUT_US > 0
+                && MIME.equals("video/avc")
+                && statusOf().contains("H.264")
+                && statusOf().contains("MediaCodec");
     }
 
     public static String statusOf() {

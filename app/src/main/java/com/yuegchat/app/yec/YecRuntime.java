@@ -59,6 +59,12 @@ public final class YecRuntime {
                 guarded("YecRuntime.YecH264Codec.contract",
                         new IllegalStateException("H264 编码面契约异常"));
         } });
+        // 2.0.5：通话密钥三级兜底协商（第 27 组件，纯契约安装）
+        init("VoipCallKey", new Runnable() { @Override public void run() {
+            if (!com.yuegchat.app.voip.VoipCallKey.selfTest())
+                guarded("YecRuntime.VoipCallKey.contract",
+                        new IllegalStateException("通话密钥协商契约异常"));
+        } });
         init("YecMetrics", new Runnable() { @Override public void run() {
             YecMetrics.get().init(app);
         } });
@@ -138,9 +144,9 @@ public final class YecRuntime {
         } });
         // 全部组件成功后才标记就绪（与"是否跑过自检"解耦，评审 P0-3）
         // installed 严格由成功组件数累加，足以证明全量就绪；去掉历史指标残留造成的误判
-        ready = installed >= 23;   // 26 个安装项（9 项延后），阈值留容错位
+        ready = installed >= 23;   // 27 个安装项（9 项延后），阈值留容错位
         try { com.yuegchat.app.core.AppLog.d("YEC " + Yec.VERSION + " runtime installed "
-                + installed + "/26 组件 · ready=" + ready); } catch (Throwable ignored) {}
+                + installed + "/27 组件 · ready=" + ready); } catch (Throwable ignored) {}
         // 2.0.4：生产轻量自检也纳入延后补装，首启进程 0~10s 零后台线程
         initDeferred("YecProductionCheck", new Runnable() { @Override public void run() {
             boolean ok = productionCheck();

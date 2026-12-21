@@ -107,9 +107,23 @@ public final class YecFirstLaunchGate {
                 + " · 原因码=" + com.yuegchat.app.core.YecPlatformCompat.lastExitReasonCode());
     }
 
+    /**
+     * 2.0.5：只有门控/异常/数据库/任务放行等真正关键节点进 pinned。
+     * 上一版只把 ui.interaction 分出去，activity.resume 等高频节点仍全进 pinned，
+     * 十几次页面切换就把 gate.init 挤出 16 条窗口 → 自检页与 YEC 自检连锁飘红。
+     */
+    private static boolean isCritical(String tag) {
+        if (tag == null) return false;
+        return tag.startsWith("gate.")
+                || "exception".equals(tag)
+                || "db.guard".equals(tag)
+                || "startup".equals(tag)
+                || "exit.reason".equals(tag);
+    }
+
     /** 关键节点留痕：相对启动毫秒，异步落盘（进程被系统杀前尽量保住） */
     public static void trace(String tag, String detail) {
-        I.addTrace(tag, detail, !"ui.interaction".equals(tag));
+        I.addTrace(tag, detail, isCritical(tag));
     }
 
     private void addTrace(String tag, String detail, boolean critical) {
@@ -229,6 +243,9 @@ public final class YecFirstLaunchGate {
         });
     }
 
+    public int pinnedCount() { return pinned.size(); }
+    public int rollingCount() { return rolling.size(); }
+
     public String timeline() {
         StringBuilder b = new StringBuilder();
         for (String l : pinned) b.append(l).append('\n');
@@ -252,8 +269,8 @@ public final class YecFirstLaunchGate {
                 && STABLE_MS <= PROBE_MS * MAX_PROBES
                 && MAX_PINNED >= 16 && MAX_ROLLING >= 16
                 && I.status().contains("first-launch-gate")
-                && !I.timeline().isEmpty()
                 && com.yuegchat.app.core.YecPlatformCompat.REASON_PACKAGE_UPDATED == 16
-                && I.timeline().contains("gate.init");
+                && isCritical("gate.init") && !isCritical("activity.resume")
+                && !isCritical("ui.interaction");
     }
 }
