@@ -1048,7 +1048,7 @@ public class SelfCheckActivity extends BaseActivity {
                     + com.yuegchat.app.yec.YecFirstLaunchGate.get().pinnedCount()
                     + " / 滚动 " + com.yuegchat.app.yec.YecFirstLaunchGate.get().rollingCount()
                     + " 条 · 两系统版本后缀一致 · "
-                    + com.yuegchat.app.yec.VERSION + " / "
+                    + com.yuegchat.app.yec.Yec.VERSION + " / "
                     + com.yuegchat.app.yushield.YuShield.VERSION);
         }});
         safe("crashlog", new Runnable() { @Override public void run() {
