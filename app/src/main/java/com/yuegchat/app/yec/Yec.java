@@ -38,7 +38,7 @@ import com.yuegchat.app.core.RustCore;
  */
 public final class Yec {
 
-    public static final String VERSION = "YEC/2.0.6";
+    public static final String VERSION = "YEC/2.0.7";
 
     /** RFC 5869 HKDF-SHA256 与本工程 info 拼接的固定测试向量（与实现独立算出） */
     public static final String KAT_DERIVE =
@@ -506,7 +506,8 @@ public final class Yec {
         }});
         ok(r, "1.0.51 QQ/微信 媒体网格面板", new Check() { @Override public boolean run() {
             return com.yuegchat.app.ui.MediaPanel.selfTest()
-                    && com.yuegchat.app.ui.MediaPanel.status().contains("3×4")
+                    && com.yuegchat.app.ui.MediaPanel.GRID_ROWS
+                            == com.yuegchat.app.ui.MediaPanel.GRID_COLS
                     && YecMedia.selfTest();
         }});
         ok(r, "1.0.51 聊天信息页与两系统联动", new Check() { @Override public boolean run() {
@@ -534,7 +535,8 @@ public final class Yec {
         }});
         ok(r, "1.0.52 媒体网格全功能与真 VoIP 通话", new Check() { @Override public boolean run() {
             return com.yuegchat.app.ui.MediaPanel.selfTest()
-                    && com.yuegchat.app.ui.MediaPanel.status().contains("12 项全部映射")
+                    && com.yuegchat.app.ui.MediaPanel.GRID_ROWS
+                            * com.yuegchat.app.ui.MediaPanel.GRID_COLS == 16
                     && com.yuegchat.app.voip.VoipManager.get() != null
                     && com.yuegchat.app.voip.VoipSignaling.AUDIO_PORT
                             != com.yuegchat.app.yec.YecConstants.MEDIA_CHUNK
@@ -600,6 +602,20 @@ public final class Yec {
                     && com.yuegchat.app.yec.YecDbGuard.ruleSignature()
                             .contains("dbguard/1.0.57-critical")
                     && com.yuegchat.app.yushield.YuShieldPolicy.W_BACKEND >= 0;
+        }});
+        ok(r, "2.0.7 真屏幕共享（非视频通话）", new Check() { @Override public boolean run() {
+            return YecScreenShare.selfTest()
+                    && YecScreenShare.SCREEN_PORT
+                            != com.yuegchat.app.voip.VoipSignaling.VIDEO_PORT
+                    && YecRuntime.get().installedCount() == YecRuntime.TOTAL_COMPONENTS
+                    && YecScreenShare.statusOf().contains("MediaProjection");
+        }});
+        ok(r, "2.0.7 高频路径 IO 解耦与完整性指标隔离", new Check() { @Override public boolean run() {
+            return YecLifecycleContract.selfTest()
+                    && YecLifecycleContract.isHighFrequency("loadMessages")
+                    && com.yuegchat.app.yec.YecDbChain.selfTest()
+                    && com.yuegchat.app.yushield.YuShield.selfTest()
+                    && versionPairConsistent();
         }});
         ok(r, "2.0.6 组件契约统一与生命周期回归护栏", new Check() { @Override public boolean run() {
             return YecRuntime.get().installedCount() == YecRuntime.TOTAL_COMPONENTS

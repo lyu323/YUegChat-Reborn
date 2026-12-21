@@ -374,7 +374,12 @@ public class ChatInfoActivity extends BaseActivity {
             tvPeerEnv.setTextColor(com.yuegchat.app.yec.YecDeviceShare.color(this, peer));
         } catch (Throwable ignored) {}
         if (tvDb != null) try {
-            com.yuegchat.app.yec.YecDbGuard.verify(this);
+            com.yuegchat.app.core.AppExecutors.io(new Runnable() {
+                @Override public void run() {
+                    try { com.yuegchat.app.yec.YecDbGuard.verify(
+                            com.yuegchat.app.App.app()); } catch (Throwable ignored) {}
+                }
+            });
             String hist = com.yuegchat.app.yec.YecDbGuard.history(this);
             tvDb.setText(com.yuegchat.app.yec.YecDbGuard.verdict(this)
                     + "\n" + com.yuegchat.app.yec.YecDbGuard.status()

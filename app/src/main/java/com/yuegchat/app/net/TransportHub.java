@@ -215,6 +215,15 @@ public final class TransportHub {
                             ctx, e.from, e.payload, sourceIp);
                     return;
                 }
+                // 2.0.7：屏幕共享控制信令 —— 内部控制报文，不落聊天库、不弹消息通知
+                if (com.yuegchat.app.yec.YecScreenShare.isSignal(e.payload)) {
+                    try { com.yuegchat.app.yec.YecScreenShare.onSignal(
+                            ctx, e.from, e.payload, sourceIp); }
+                    catch (Throwable ignored) {}
+                    try { com.yuegchat.app.yec.MessageReliability.sendAck(
+                            ctx, e.msgId, e.from, sourceIp); } catch (Throwable ignored) {}
+                    return;
+                }
                 // 1.0.55：设备环境共享是内部控制报文 —— 不落聊天库、不弹消息通知、
                 // 不产生 "[设备环境共享]" 气泡（图二通知栏异常根因），只更新本地结论
                 if (e.payload != null && e.payload.startsWith(
@@ -365,7 +374,8 @@ public final class TransportHub {
                 || t.startsWith("YECF1:") || t.startsWith("YUEGVOIP1:")
                 || t.startsWith("YEC1I:") || t.startsWith("YEC1N:")
                 || t.startsWith("YECD1:")
-                || t.startsWith(com.yuegchat.app.yec.YecClaimReceipt.PREFIX);
+                || t.startsWith(com.yuegchat.app.yec.YecClaimReceipt.PREFIX)
+                || t.startsWith(com.yuegchat.app.yec.YecScreenShare.PREFIX);
     }
 
     /** 自检用：控制报文只读判据 */

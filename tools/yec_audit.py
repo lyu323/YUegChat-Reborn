@@ -154,7 +154,7 @@ dh = read(os.path.join(JAVA, "com", "yuegchat", "app", "data", "DataHub.java"))
 chat = read(os.path.join(JAVA, "com", "yuegchat", "app", "activities", "ChatActivity.java"))
 env = read(os.path.join(JAVA, "com", "yuegchat", "app", "net", "Envelope.java"))
 ok("YecSend 作为第 12 组件接入", 'init("YecSend"' in rt
-   and "TOTAL_COMPONENTS - 6" in rt and 'TOTAL_COMPONENTS = 29' in rt and "YecSend.init" in rt)
+   and "TOTAL_COMPONENTS - 6" in rt and 'TOTAL_COMPONENTS = 30' in rt and "YecSend.init" in rt)
 ok("统一发送状态机与 ACK 回写", "STATE_SENDING" in send and "STATE_DELIVERED" in send
    and "onAck" in send and "cancel(" in send and "selfTest" in send)
 ok("发送不再落库即假标已发送", "YecSend.submit" in chat
@@ -215,9 +215,9 @@ ok("关键指标持久化", "keyVaultFailures" in read(os.path.join(YEC, "YecMet
 ok("近场不可信隔离不派生报文", "unverifiedSkipped" in disc and "if (!p.verified)" in disc)
 ok("SAS 绑定交换公钥指纹", "YecCipher.fingerprint(pkMe)" in kx
    and "YecCipher.fingerprint(pkPeer)" in kx)
-ok("组件/自检/版本同步", 'TOTAL_COMPONENTS = 29' in rt and "TOTAL_COMPONENTS - 6" in rt
+ok("组件/自检/版本同步", 'TOTAL_COMPONENTS = 30' in rt and "TOTAL_COMPONENTS - 6" in rt
    and "YecKeyVault" in rt and "r.pass >= 49" in selfcheck
-   and "YEC/2.0.6" in yec_main)
+   and "YEC/2.0.7" in yec_main)
 ok("CI 拦截硬编码与直接杀进程", "YEC-DEVICE-MASTER" in read(
         os.path.join(ROOT, ".github", "workflows", "build.yml"))
    and "Process.killProcess(" not in strip_comments(java_all)
@@ -277,8 +277,8 @@ ok("头像跨设备同步", "YECV1:" in pc and "peer_avatars" in pc
 ok("主叫端麦克风权限与音频诊断", "ensureAudioPermission" in va2
    and "retryAudio" in vm2 and "audioDiag" in vm2
    and "麦克风权限未授予" in vm2 and "focus" in va)
-ok("组件/自检/版本同步(1.0.53)", 'TOTAL_COMPONENTS = 29' in rt and "TOTAL_COMPONENTS - 6" in rt
-   and "YecProfileCard" in rt and "2.0.2" in sc and "YEC/2.0.6" in yec_main)
+ok("组件/自检/版本同步(1.0.53)", 'TOTAL_COMPONENTS = 30' in rt and "TOTAL_COMPONENTS - 6" in rt
+   and "YecProfileCard" in rt and "2.0.2" in sc and "YEC/2.0.7" in yec_main)
 
 # 11) 1.0.47：后端接口预留 / YU盾 / 收付款码 / 头像 / 连续扫码 / 音质
 be = read(os.path.join(YEC, "YecBackend.java"))
@@ -292,7 +292,7 @@ ok("后端接口预留在 YEC 且未启用", "interface YecBackendApi" in bea
    and "implements YecBackendApi" in be and "return false" in be
    and ('init("YecBackend"' in rt or 'initDeferred("YecBackend"' in rt) and "YecBackend.selfTest" in yec_main
    and "YEC 后端接口预留（暂未启用）" in sc)
-ok("YU盾 系统落地", 'VERSION = "YUS/2.0.6"' in ysh and "高危环境 root" in ysp
+ok("YU盾 系统落地", 'VERSION = "YUS/2.0.7"' in ysh and "高危环境 root" in ysp
    and ('init("YuShield"' in rt or 'initDeferred("YuShield"' in rt) and "TOTAL_COMPONENTS - 6" in rt
    and "YU盾 防护系统（设备异常/Root 显示）" in sc
    and "YuShieldActivity" in read(os.path.join(ROOT, "app", "src", "main", "AndroidManifest.xml")))
@@ -306,8 +306,8 @@ ok("头像双向同步与扫码连续识别", "YECV1R:" in pc and "answerTo" in 
    and "resumeScanning" in cs and "pauseScanning" in cs and "resumeScan" in qi)
 ok("VoIP 音质链路", "AcousticEchoCanceler" in vao and "JITTER_TARGET" in vao
    and "plcFrames" in vao and "enhance" in vao and "REORDER_WINDOW" in vao)
-ok("组件/自检/版本同步(1.0.53)", 'TOTAL_COMPONENTS = 29' in rt and "TOTAL_COMPONENTS - 6" in rt
-   and "YuShield" in rt and "2.0.2" in sc and "YEC/2.0.6" in yec_main)
+ok("组件/自检/版本同步(1.0.53)", 'TOTAL_COMPONENTS = 30' in rt and "TOTAL_COMPONENTS - 6" in rt
+   and "YuShield" in rt and "2.0.2" in sc and "YEC/2.0.7" in yec_main)
 
 # 12) 1.0.48：通话收尾/蓝牙路由/头像统一/就绪可观测/YU盾 状态分离
 vm3 = read(os.path.join(JAVA, "com", "yuegchat", "app", "voip", "VoipManager.java"))
@@ -409,8 +409,8 @@ ok("上线同步握手与定向补投", 'T_SYNC' in en51 and 'syncRequest' in en
 ok("ACK 多通道回执与待重发台账", 'sendAck' in mr51 and 'replayAcks' in mr51
    and 'MessageReliability.sendAck' in th51 and 'noteAck' in rl51
    and 'ackPendingCount' in rl51 and 'ackDone' in th51)
-ok("QQ/微信 媒体网格面板", 'MediaPanel.show' in ca51 and 'ITEMS.length == 12' in mp51
-   and '3×4' in mp51 and 'startCamera' in ca51 and 'REQ_CAMERA' in ca51)
+ok("QQ/微信 媒体网格面板", 'MediaPanel.show' in ca51 and 'ITEMS.length == GRID_ROWS * GRID_COLS' in mp51
+   and '4×4' in mp51 and 'startCamera' in ca51 and 'REQ_CAMERA' in ca51)
 ok("聊天信息页与两系统联动", 'ChatInfoActivity' in man51
    and 'startActivityForResult(i, com.yuegchat.app.ui.ChatInfoActivity.REQ_CHAT_INFO)' in ca51
    and 'MessageReliability.status' in ci51 and 'y.status()' in ci51
@@ -520,7 +520,7 @@ ok("1.0.53 两系统契约与自检齐备", '1.0.53 YEC 全局显示名与备注
    and 'YEC 全局显示名与备注闭环' in sc49
    and '会话内红包/转账/拍摄/转发契约' in sc49
    and 'YEC 1.0.53 会话能力联动' in ys52
-   and 'YEC/2.0.6' in yec_main and 'YUS/2.0.6' in ys52)
+   and 'YEC/2.0.7' in yec_main and 'YUS/2.0.7' in ys52)
 
 # 18) 1.0.54：真实视频面 / 对端环境共享 / 本地库校验 / 高版本兼容
 ve54 = read(os.path.join(JAVA, "com", "yuegchat", "app", "voip", "VoipVideoEngine.java"))
@@ -576,8 +576,8 @@ ok("1.0.54 两系统契约与自检齐备", '1.0.54 加密视频面与形态分�
    and '对端设备环境共享与 root 高危提醒' in sc49
    and '本地 SQL 与其它本地库完整性校验' in sc49
    and 'Android 15+/17 平台兼容与退出原因诊断' in sc49
-   and 'YEC/2.0.6' in yec_main and 'YUS/2.0.6' in ys52
-   and '2.0.6' in sc49)
+   and 'YEC/2.0.7' in yec_main and 'YUS/2.0.7' in ys52
+   and '2.0.7' in sc49)
 
 # 19) 1.0.55：崩溃修复 / 自动共享 / 深度 root 探测 / 复原拦截 / 心跳
 rp55 = read(os.path.join(YEC, "YecRootProbe.java"))
@@ -625,9 +625,9 @@ ok("1.0.55 本地库复原/拦截/追溯历史",
    and '本地库复原/拦截/追溯历史' in sc49
    and '1.0.55 本地库复原拦截与追溯' in yec_main)
 ok("1.0.55 两系统契约与版本齐备",
-   'YEC/2.0.6' in yec_main and 'YUS/2.0.6' in ys52
-   and '2.0.6' in sc49 and 'TOTAL_COMPONENTS - 6' in rt
-   and 'TOTAL_COMPONENTS = 29' in rt and '21 组件全量就绪与失败名单' in sc49)
+   'YEC/2.0.7' in yec_main and 'YUS/2.0.7' in ys52
+   and '2.0.7' in sc49 and 'TOTAL_COMPONENTS - 6' in rt
+   and 'TOTAL_COMPONENTS = 30' in rt and '21 组件全量就绪与失败名单' in sc49)
 
 # 20) 1.0.56：黄色预警分级 / 退出防护 / 两系统契约
 lg56 = read(os.path.join(JAVA, "com", "yuegchat", "app", "core", "MainLooperGuard.java"))
@@ -653,9 +653,9 @@ ok("1.0.56 自检异常修复与退出防护",
    and 'while (n < b.length' in dg55
    and '退出防护与主线程 IO 收敛' in sc49)
 ok("1.0.56 两系统契约与版本齐备",
-   'YEC/2.0.6' in yec_main and 'YUS/2.0.6' in ys52
-   and '2.0.6' in sc49 and 'TOTAL_COMPONENTS - 6' in rt
-   and 'TOTAL_COMPONENTS = 29' in rt and 'warnCount' in ds55)
+   'YEC/2.0.7' in yec_main and 'YUS/2.0.7' in ys52
+   and '2.0.7' in sc49 and 'TOTAL_COMPONENTS - 6' in rt
+   and 'TOTAL_COMPONENTS = 30' in rt and 'warnCount' in ds55)
 
 # 21) 1.0.57：自检异常修复 / 组合证据检测 / 音频降噪 / 领取回执 / 沉浸式通话
 ae57 = read(os.path.join(JAVA, "com", "yuegchat", "app", "voip", "VoipAudioEngine.java"))
@@ -703,8 +703,8 @@ ok("1.0.57 两系统检测规则版本联动",
    and '两系统检测规则版本联动与对端结论核对' in sc49
    and '1.0.57 两系统检测规则版本联动' in yec_main)
 ok("1.0.57 两系统契约与版本齐备",
-   'YEC/2.0.6' in yec_main and 'YUS/2.0.6' in ys52
-   and '2.0.6' in sc49 and 'TOTAL_COMPONENTS - 6' in rt)
+   'YEC/2.0.7' in yec_main and 'YUS/2.0.7' in ys52
+   and '2.0.7' in sc49 and 'TOTAL_COMPONENTS - 6' in rt)
 
 # 22) 1.0.58：位图生命周期守卫 / 内核驱动面检测
 bg58 = read(os.path.join(JAVA, "com", "yuegchat", "app", "core", "BitmapGuard.java"))
@@ -728,8 +728,8 @@ ok("1.0.58 内核驱动面检测与瞬时 root 识别",
    and '1.0.58 内核驱动面检测与瞬时 root 识别' in yec_main
    and '内核驱动面检测（DFRoot/DirtyFrag/LKM 越狱）' in sc49)
 ok("1.0.58 两系统契约与版本齐备",
-   'YEC/2.0.6' in yec_main and 'YUS/2.0.6' in ys52
-   and '2.0.6' in sc49 and 'devshare-rules/3' in ds55
+   'YEC/2.0.7' in yec_main and 'YUS/2.0.7' in ys52
+   and '2.0.7' in sc49 and 'devshare-rules/3' in ds55
    and 'root-probe/1.0.58' in rp55 and 'TOTAL_COMPONENTS - 6' in rt)
 
 # 23) 2.0.0 新主线：退出硬契约 / 绘制静默隔离 / 永不裸奔
@@ -749,8 +749,8 @@ ok("2.0.0 退出硬契约与绘制崩溃静默隔离",
    and '2.0.0 退出硬契约与绘制崩溃静默隔离' in yec_main
    and '退出硬契约与绘制崩溃静默隔离（X100 根治）' in sc49)
 ok("2.0.0 新主线版本与两系统齐备",
-   'YEC/2.0.6' in yec_main and 'YUS/2.0.6' in ys52
-   and '2.0.6' in sc49 and 'versionName \'2.0.6\'' in open('app/build.gradle',encoding='utf-8').read()
+   'YEC/2.0.7' in yec_main and 'YUS/2.0.7' in ys52
+   and '2.0.7' in sc49 and 'versionName \'2.0.7\'' in open('app/build.gradle',encoding='utf-8').read()
    and '2.0.0 新主线版本与两系统齐备' in yec_main
    and '2.0.0 新主线版本与两系统齐备' in sc49
    and '上次退出原因（系统记录）与平台兼容' in sc49)
@@ -779,13 +779,13 @@ ok("2.0.1 版本首启分期与主线程大事务剥离",
    and '2.0.1 版本首启分期与主线程大事务剥离' in yec_main
    and '版本首启分期与主线程大事务剥离（装新版过一会退出的根治）' in sc49)
 ok("2.0.1 两系统联动与组件齐备",
-   'YEC/2.0.6' in yec_main and 'YUS/2.0.6' in ys52
-   and '2.0.6' in sc49 and 'TOTAL_COMPONENTS - 6' in rt
+   'YEC/2.0.7' in yec_main and 'YUS/2.0.7' in ys52
+   and '2.0.7' in sc49 and 'TOTAL_COMPONENTS - 6' in rt
    and 'init("YecStartupScheduler"' in rt and ('init("YecStartupReport"' in rt or 'initDeferred("YecStartupReport"' in rt)
    and '2.0.1 两系统联动与版本一致' in yec_main
    and '2.0.1 两系统联动与组件齐备' in sc49
    and '首启分期与本地库校验联动' in ys52
-   and 'versionName \'2.0.6\'' in open('app/build.gradle',encoding='utf-8').read())
+   and 'versionName \'2.0.7\'' in open('app/build.gradle',encoding='utf-8').read())
 
 # 25) 2.0.2 系统包更新收尾 / 首启零负载门控 / 时间线
 fg22 = read(os.path.join(YEC, "YecFirstLaunchGate.java"))
@@ -810,9 +810,9 @@ ok("2.0.2 首启时间线留痕与两系统联动",
    and 'gate.init' in fg22 and '首启稳定期门控与退出证据' in ys52
    and '首启时间线留痕与系统退出原因（下次退出可定位）' in sc49
    and '2.0.2 首启时间线与两系统联动' in yec_main
-   and 'YEC/2.0.6' in yec_main and 'YUS/2.0.6' in ys52
-   and '2.0.6' in sc49 and 'TOTAL_COMPONENTS - 6' in rt
-   and 'versionName \'2.0.6\'' in open('app/build.gradle',encoding='utf-8').read())
+   and 'YEC/2.0.7' in yec_main and 'YUS/2.0.7' in ys52
+   and '2.0.7' in sc49 and 'TOTAL_COMPONENTS - 6' in rt
+   and 'versionName \'2.0.7\'' in open('app/build.gradle',encoding='utf-8').read())
 
 # 26) 2.0.3 自检异常根治 / 通话画质分档 / 音频前处理加强
 ve203 = read(os.path.join(JAVA, "com", "yuegchat", "app", "voip", "VoipVideoEngine.java"))
@@ -840,12 +840,12 @@ ok("2.0.3 音频降噪四档与残余回声 NLP",
    and 'qualityBtn' in va203 and 'cycleQuality' in va203
    and 'YEC 通话质量链路联动' in ys52)
 ok("2.0.3 两系统版本与组件齐备",
-   'YEC/2.0.6' in yec_main and 'YUS/2.0.6' in ys52
-   and '2.0.6' in sc49 and 'TOTAL_COMPONENTS - 6' in rt
-   and 'TOTAL_COMPONENTS = 29' in rt
+   'YEC/2.0.7' in yec_main and 'YUS/2.0.7' in ys52
+   and '2.0.7' in sc49 and 'TOTAL_COMPONENTS - 6' in rt
+   and 'TOTAL_COMPONENTS = 30' in rt
    and '2.0.3 两系统联动与版本一致' in yec_main
    and '2.0.3 时间线分层与两系统版本联动' in sc49
-   and 'versionName \'2.0.6\'' in open('app/build.gradle',encoding='utf-8').read())
+   and 'versionName \'2.0.7\'' in open('app/build.gradle',encoding='utf-8').read())
 
 # 27) 2.0.4 画质协商 / H264 / 音频根治 / 恢复启动 / 聊天多选
 vc = read(os.path.join(JAVA, "com", "yuegchat", "app", "voip", "VoipControl.java"))
@@ -881,11 +881,11 @@ ok("2.0.4 聊天多选与 QQ/微信 式闭环",
    and 'forwardMessage(text)' in ca204 and 'favoriteMessage(text)' in ca204
    and '2.0.4 聊天多选与转发收藏闭环（QQ/微信式）' in sc49)
 ok("2.0.4 两系统版本与组件齐备",
-   'YEC/2.0.6' in yec_main and 'YUS/2.0.6' in ys52
-   and '2.0.6' in sc49 and 'TOTAL_COMPONENTS = 29' in rt
+   'YEC/2.0.7' in yec_main and 'YUS/2.0.7' in ys52
+   and '2.0.7' in sc49 and 'TOTAL_COMPONENTS = 30' in rt
    and '2.0.4 两系统联动与组件齐备' in sc49
    and '2.0.4 更新收尾恢复启动与两系统联动' in yec_main
-   and 'versionName \'2.0.6\'' in open('app/build.gradle',encoding='utf-8').read())
+   and 'versionName \'2.0.7\'' in open('app/build.gradle',encoding='utf-8').read())
 
 # 28) 2.0.5 通话密钥 / 自发自收防护 / 时间线白名单 / 长时运行防护
 ck = read(os.path.join(JAVA, "com", "yuegchat", "app", "voip", "VoipCallKey.java"))
@@ -918,11 +918,11 @@ ok("2.0.5 通话 UI 与静音语义",
    and 'diagExpanded || seconds % 3 == 0' in va205
    and 'waiting = UiKit.text' in read(os.path.join(JAVA, "com", "yuegchat", "app", "voip", "VoipVideoPreview.java")))
 ok("2.0.5 两系统版本与组件齐备",
-   'YEC/2.0.6' in yec_main and 'YUS/2.0.6' in ys52
-   and 'TOTAL_COMPONENTS = 29' in rt and 'init("VoipCallKey"' in rt
+   'YEC/2.0.7' in yec_main and 'YUS/2.0.7' in ys52
+   and 'TOTAL_COMPONENTS = 30' in rt and 'init("VoipCallKey"' in rt
    and '2.0.5 两系统联动与组件齐备' in yec_main
    and '2.0.5 两系统联动与组件齐备' in sc49
-   and 'versionName \'2.0.6\'' in open('app/build.gradle',encoding='utf-8').read())
+   and 'versionName \'2.0.7\'' in open('app/build.gradle',encoding='utf-8').read())
 
 # 29) 2.0.6 组件契约统一 / 生命周期回归护栏 / 数据库行链防篡改 / 聊天 UI
 lc = read(os.path.join(YEC, "YecLifecycleContract.java"))
@@ -960,14 +960,14 @@ for sig in ["private void renderDiag()", "public void onTick(long seconds)",
         if t in body: high_ok = False
 
 ok("2.0.6 组件契约统一与图一/图二异常根治",
-   'TOTAL_COMPONENTS = 29' in rt and 'installedCount()' in rt
+   'TOTAL_COMPONENTS = 30' in rt and 'installedCount()' in rt
    and 'TOTAL_COMPONENTS - 6' in rt
    and 'contains("/27 组件")' not in yec_main
    and 'contains("/26 组件")' not in yec_main
    and 'installedCount() == YecRuntime.TOTAL_COMPONENTS' in yec_main
    and '2.0.6 组件契约统一（图一/图二异常根治）' in sc49)
 ok("2.0.6 生命周期回归护栏（2.0.2 修好后为何 2.0.3 起回归）",
-   'yec-lifecycle/2.0.6' in lc and 'HIGH_FREQUENCY' in lc and 'HEAVY' in lc
+   'yec-lifecycle/2.0.7' in lc and 'HIGH_FREQUENCY' in lc and 'HEAVY' in lc
    and 'init("YecLifecycleContract"' in rt
    and 'YecLifecycleContract.selfTest' in yec_main
    and high_ok
@@ -991,10 +991,68 @@ ok("2.0.6 聊天长按网格菜单与加号面板（QQ/微信式）",
    and 'SCREEN_SHARE' in mp206 and 'r < 4' in mp206
    and '请勿打扰' in mp206 and 'statusView' in ca206)
 ok("2.0.6 两系统版本与组件齐备",
-   'YEC/2.0.6' in yec_main and 'YUS/2.0.6' in ys52
-   and '2.0.6' in sc49 and 'TOTAL_COMPONENTS = 29' in rt
+   'YEC/2.0.7' in yec_main and 'YUS/2.0.7' in ys52
+   and '2.0.7' in sc49 and 'TOTAL_COMPONENTS = 30' in rt
    and 'init("YecLifecycleContract"' in rt and 'initDeferred("YecDbChain"' in rt
-   and 'versionName \'2.0.6\'' in open('app/build.gradle',encoding='utf-8').read())
+   and 'versionName \'2.0.7\'' in open('app/build.gradle',encoding='utf-8').read())
+
+# 30) 2.0.7 异常收敛 / 闪退根治 / 真屏幕共享 / 两系统加强
+mp207 = read(os.path.join(JAVA, "com", "yuegchat", "app", "ui", "MediaPanel.java"))
+sc207 = read(os.path.join(JAVA, "com", "yuegchat", "app", "ui", "SelfCheckActivity.java"))
+ca207 = read(os.path.join(JAVA, "com", "yuegchat", "app", "activities", "ChatActivity.java"))
+ym207 = read(os.path.join(YEC, "Yec.java"))
+ys207 = read(os.path.join(JAVA, "com", "yuegchat", "app", "yushield", "YuShield.java"))
+mt207 = read(os.path.join(YEC, "YecMetrics.java"))
+dc207 = read(os.path.join(YEC, "YecDbChain.java"))
+lc207 = read(os.path.join(YEC, "YecLifecycleContract.java"))
+ss207 = read(os.path.join(YEC, "YecScreenShare.java"))
+svc207 = read(os.path.join(JAVA, "com", "yuegchat", "app", "screenshare", "ScreenShareService.java"))
+act207 = read(os.path.join(JAVA, "com", "yuegchat", "app", "screenshare", "ScreenShareActivity.java"))
+th207 = read(os.path.join(JAVA, "com", "yuegchat", "app", "net", "TransportHub.java"))
+man207 = read(os.path.join(ROOT, "app", "src", "main", "AndroidManifest.xml"))
+
+ok("2.0.7 自检异常收敛（图一 107/110 与图二/三/四 异常根治）",
+   'ITEMS.length == GRID_ROWS * GRID_COLS' in mp207
+   and '4×4 网格 16 项' in mp207 and '16 项全部映射可用能力' in mp207
+   and 'MediaPanel.GRID_ROWS' in ym207 and 'MediaPanel.GRID_COLS' in ym207
+   and '12 项全部映射' not in ym207 and 'contains("3×4")' not in ym207
+   and '"/17 组件' not in sc207 and 'TOTAL_COMPONENTS + " 组件' in sc207
+   and 'installFailuresThisRun() == 0' in sc207
+   and 'integrityViolation()' in dc207 and 'integrityViolation()' in mt207
+   and 'installFailure();' not in dc207)
+ok("2.0.7 聊天页退出/闪退根治（3 秒轮询 IO 解耦）",
+   'private volatile boolean loadingMessages' in ca207
+   and 'AppExecutors.io' in method_body(ca207, 'public void loadMessages()')
+   and 'getReadableDatabase()' not in method_body(ca207, 'public void loadMessages()')
+   and 'decodeForChat' not in method_body(ca207, 'public void loadMessages()')
+   and 'new SimpleDateFormat' not in method_body(ca207, 'public void loadMessages()')
+   and 'private Prepared prepareMessages()' in ca207
+   and 'private void renderRows(' in ca207
+   and 'AppExecutors.io' in read(os.path.join(JAVA, "com", "yuegchat", "app", "ui", "ChatInfoActivity.java"))
+   and 'YecLifecycleContract.note("loadMessages"' in ca207
+   and '"loadMessages"' in lc207 and '"decodeForChat"' in lc207
+   and '"getReadableDatabase()"' in lc207
+   and '2.0.7 高频路径 IO 解耦与退出防护（闪退根治）' in sc207
+   and '2.0.7 高频路径 IO 解耦与完整性指标隔离' in ym207)
+ok("2.0.7 真屏幕共享（MediaProjection 采集整屏，非视频通话）",
+   'yec-screenshare/2.0.7' in ss207 and 'MediaProjection' in svc207
+   and 'VirtualDisplay' in svc207 and 'ImageReader' in svc207
+   and 'createVirtualDisplay' in svc207 and 'sealFrame' in ss207
+   and 'SCREEN_PORT = 47838' in ss207 and 'foregroundServiceType="mediaProjection"' in man207
+   and 'FOREGROUND_SERVICE_MEDIA_PROJECTION' in man207
+   and 'ScreenShareService' in man207 and 'ScreenShareActivity' in man207
+   and 'REQ_SCREEN_SHARE' in ca207 and 'createScreenCaptureIntent' in ca207
+   and 'YecScreenShare.startHost' in ca207 and 'startVoip(true)' not in method_body(
+       ca207, 'private void sendImageOrFile()').split('case com.yuegchat.app.ui.MediaPanel.SCREEN_SHARE')[1][:200]
+   and 'YecScreenShare.isSignal' in th207 and 'YecScreenShare.PREFIX' in th207
+   and '2.0.7 真屏幕共享（MediaProjection，非视频通话）' in sc207
+   and '2.0.7 真屏幕共享（非视频通话）' in ym207)
+ok("2.0.7 两系统版本与组件齐备",
+   'YEC/2.0.7' in ym207 and 'YUS/2.0.7' in ys207
+   and 'TOTAL_COMPONENTS = 30' in rt
+   and 'initDeferred("YecScreenShare"' in rt
+   and '2.0.7' in sc207 and 'YEC 屏幕共享与完整性联动' in ys207
+   and 'versionName \'2.0.7\'' in open('app/build.gradle',encoding='utf-8').read())
 
 print("\n== YEC 静态审计 ==")
 print("检查 %d 项 · 失败 %d" % (total[0], len(fails)))

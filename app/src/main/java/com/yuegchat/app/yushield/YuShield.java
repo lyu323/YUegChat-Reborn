@@ -30,7 +30,7 @@ import java.util.List;
  */
 public final class YuShield {
 
-    public static final String VERSION = "YUS/2.0.6";
+    public static final String VERSION = "YUS/2.0.7";
 
     private static final YuShield I = new YuShield();
     public static YuShield get() { return I; }
@@ -176,6 +176,15 @@ public final class YuShield {
                         + com.yuegchat.app.yec.YecRootProbe.comboThreshold(),
                         YuShieldPolicy.W_BACKEND,
                         com.yuegchat.app.yec.YecRootProbe.result().rooted));
+            } catch (Throwable ignored) {}
+            try {
+                // 2.0.7：屏幕共享契约与完整性独立指标（两个系统联合诊断）
+                out.add(new YuShieldReport.Item("YEC 屏幕共享与完整性联动",
+                        com.yuegchat.app.yec.YecScreenShare.statusOf()
+                        + "\n" + com.yuegchat.app.yec.YecLifecycleContract.statusOf()
+                        + "\n完整性违规累计 "
+                        + com.yuegchat.app.yec.YecMetrics.get().integrityViolations(),
+                        YuShieldPolicy.W_BACKEND, false));
             } catch (Throwable ignored) {}
             try {
                 // 2.0.6：本地数据库行链防篡改（root 设备越权改库显式告警）

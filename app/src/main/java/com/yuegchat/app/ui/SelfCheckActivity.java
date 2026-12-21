@@ -38,7 +38,7 @@ public class SelfCheckActivity extends BaseActivity {
         run();
         box.addView(UiKit.primaryButton(SelfCheckActivity.this, "复制自检报告", new View.OnClickListener() {
             @Override public void onClick(View v) {
-                StringBuilder sb = new StringBuilder("YUegChat 架构自检 · 2.0.6\n\n");
+                StringBuilder sb = new StringBuilder("YUegChat 架构自检 · 2.0.7\n\n");
                 for (String l : lines) sb.append(l).append('\n');
                 UiKit.copy(SelfCheckActivity.this, "自检报告", sb.toString());
             }
@@ -167,10 +167,13 @@ public class SelfCheckActivity extends BaseActivity {
                     // 1.0.49：installFailures() 是跨版本累计留痕，覆盖安装后旧版残留
                     // 会让新版永远判「异常」；健康判据只看本次运行/当前状态。
                     && com.yuegchat.app.yec.YecMetrics.get().installFailuresThisRun() == 0
+                    && com.yuegchat.app.yec.YecRuntime.get().failedComponents().isEmpty()
+                    && com.yuegchat.app.yec.YecDbChain.selfTest()
                     && com.yuegchat.app.yec.YecReplayWindow.get().status().contains("持久化已启用");
             check("评审整改：自检幂等/安装留痕/窗口持久化", ok,
                     "自检 " + (a == null ? 0 : a.pass) + " 项 · 幂等复跑内置 · 安装 "
-                    + com.yuegchat.app.yec.YecRuntime.get().installedCount() + "/17 组件 · "
+                    + com.yuegchat.app.yec.YecRuntime.get().installedCount() + "/"
+                    + com.yuegchat.app.yec.YecRuntime.TOTAL_COMPONENTS + " 组件 · "
                     + com.yuegchat.app.yec.YecReplayWindow.get().status() + " · "
                     + com.yuegchat.app.yec.YecMetrics.get().summary());
         }});
@@ -372,6 +375,7 @@ public class SelfCheckActivity extends BaseActivity {
         }});
         safe("yec-152-media-panel", new Runnable() { @Override public void run() {
             boolean ok = com.yuegchat.app.ui.MediaPanel.selfTest()
+                    && com.yuegchat.app.ui.MediaPanel.GRID_ROWS == 4
                     && com.yuegchat.app.ui.MediaPanel.status().contains("分组配色");
             check("媒体网格全功能与真 VoIP 通话", ok,
                     com.yuegchat.app.ui.MediaPanel.status()
@@ -501,7 +505,8 @@ public class SelfCheckActivity extends BaseActivity {
         }});
         safe("yec-154-dbguard", new Runnable() { @Override public void run() {
             boolean ok = com.yuegchat.app.yec.YecDbGuard.selfTest();
-            com.yuegchat.app.yec.YecDbGuard.verify(SelfCheckActivity.this);
+            // 2.0.7：全库校验是 IO 重活，启动已异步执行；自检页只读结论，
+            // 绝不在 onCreate 主线程跑 DB 扫描 + HMAC，避免自检页本身成为退出诱因
             check("本地 SQL 与其它本地库完整性校验", ok,
                     com.yuegchat.app.yec.YecDbGuard.verdict(SelfCheckActivity.this)
                     + " · " + com.yuegchat.app.yec.YecDbGuard.status());
@@ -945,6 +950,23 @@ public class SelfCheckActivity extends BaseActivity {
                     "YEC 加密内核 + YU盾 环境防护 + Rust 原生核心 · "
                     + com.yuegchat.app.yec.YecRuntime.get().installDetail()
                     + " · 第 27 组件 VoipCallKey 通话密钥协商 · YU盾 报告含密钥与音频链路联动");
+        }});
+        safe("yec-207-screenshare", new Runnable() { @Override public void run() {
+            check("2.0.7 真屏幕共享（MediaProjection，非视频通话）",
+                    com.yuegchat.app.yec.YecScreenShare.selfTest()
+                    && com.yuegchat.app.yec.YecRuntime.get().installedCount()
+                            == com.yuegchat.app.yec.YecRuntime.TOTAL_COMPONENTS,
+                    com.yuegchat.app.yec.YecScreenShare.statusOf()
+                    + " · 采集整屏而非摄像头 · 不拉起 VoipCallActivity");
+        }});
+        safe("yec-207-guard", new Runnable() { @Override public void run() {
+            check("2.0.7 高频路径 IO 解耦与退出防护（闪退根治）",
+                    com.yuegchat.app.yec.YecLifecycleContract.selfTest()
+                    && com.yuegchat.app.yec.YecDbChain.selfTest()
+                    && com.yuegchat.app.yec.YecMetrics.get().installFailuresThisRun() == 0,
+                    "聊天页 3 秒轮询的读库/解密移出主线程 · 完整性违规不再冒充安装失败"
+                    + " · " + com.yuegchat.app.yec.YecLifecycleContract.statusOf()
+                    + " · " + com.yuegchat.app.yec.YecMetrics.get().summary());
         }});
         safe("yec-206-contract", new Runnable() { @Override public void run() {
             check("2.0.6 组件契约统一（图一/图二异常根治）",

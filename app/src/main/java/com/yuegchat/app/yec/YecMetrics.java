@@ -13,7 +13,7 @@ public final class YecMetrics {
             transferPushed = 0, transferPulled = 0, transferFailed = 0,
             sendSubmitted = 0, sendDelivered = 0, sendFailed = 0,
             keyVaultFailures = 0, rustLoadFailures = 0, rustCryptoFallbacks = 0,
-            envScanFailures = 0, envRiskHigh = 0;
+            envScanFailures = 0, envRiskHigh = 0, integrityViolations = 0;
     private volatile SharedPreferences sp;
     /** 1.0.49：指标按构建版本分区；升级后旧版失败留痕不再污染新版健康结论 */
     private volatile String buildVersion = "";
@@ -42,6 +42,7 @@ public final class YecMetrics {
                         .putLong("rustLoadFailures", 0L)
                         .putLong("envScanFailures", 0L)
                         .putLong("envRiskHigh", 0L)
+                        .putLong("integrityViolations", 0L)
                         .putLong("sendFailed", 0L)
                         .putLong("transferFailed", 0L)
                         .apply();
@@ -49,6 +50,7 @@ public final class YecMetrics {
             installFailures = p.getLong("installFailures", 0L);
             silentCatches = p.getLong("silentCatches", 0L);
             productionFailures = p.getLong("productionFailures", 0L);
+            integrityViolations = p.getLong("integrityViolations", 0L);
             mediaImported = p.getLong("mediaImported", 0L);
             mediaRejected = p.getLong("mediaRejected", 0L);
             transferPushed = p.getLong("transferPushed", 0L);
@@ -71,6 +73,7 @@ public final class YecMetrics {
         try { p.edit().putLong("installFailures", installFailures)
                 .putLong("silentCatches", silentCatches)
                 .putLong("productionFailures", productionFailures)
+                .putLong("integrityViolations", integrityViolations)
                 .putLong("mediaImported", mediaImported)
                 .putLong("mediaRejected", mediaRejected)
                 .putLong("transferPushed", transferPushed)
@@ -136,14 +139,18 @@ public final class YecMetrics {
     public void exitPrevented() { exitsPrevented++; }
     /** 1.0.37：安装期组件失败 / 被吞掉的异常，一律留计数，不再静默 */
     public void installFailure() { installFailures++; installFailuresThisRun++; flush(); }
+    /** 2.0.7：完整性违规独立计数，绝不冒充「组件安装失败」污染评审整改判据 */
+    public void integrityViolation() { integrityViolations++; flush(); }
     public void resetRun() { installFailuresThisRun = 0; }
     public long installFailuresThisRun() { return installFailuresThisRun; }
+    public long integrityViolations() { return integrityViolations; }
     public void silentCatch() { silentCatches++; }
     public String summary() {
         return "事件 " + events + " · 异常隔离 " + isolated + " · 守卫拦截 " + guarded
                 + " · 阻止意外退出 " + exitsPrevented
                 + " · 安装失败 " + installFailures + " · 静默兜底 " + silentCatches
                 + " · 生产自检 " + productionChecks + " / 失败 " + productionFailures
+                + " · 完整性违规 " + integrityViolations
                 + " · 媒体 " + mediaImported + " / 拒绝 " + mediaRejected
                 + " · 传输 " + transferPushed + "/" + transferPulled + " 失败 " + transferFailed
                 + " · 发送 " + sendSubmitted + " / 送达 " + sendDelivered

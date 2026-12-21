@@ -32,6 +32,8 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <!-- 2.0.7 屏幕共享：Android 14+ 要求 mediaProjection 类型前台服务 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"/>
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
@@ -91,6 +93,9 @@
         <activity android:name="com.yuegchat.app.ui.CommunicationHubActivity" android:exported="false"/>
         <activity android:name="com.yuegchat.app.activities.UserProfileActivity" android:exported="false"/>
         <service android:name="com.yuegchat.app.utils.NotificationService" android:exported="false"/>
+        <service android:name="com.yuegchat.app.screenshare.ScreenShareService"
+            android:exported="false" android:foregroundServiceType="mediaProjection"/>
+        <activity android:name="com.yuegchat.app.screenshare.ScreenShareActivity" android:exported="false"/>
         <activity android:name="com.yuegchat.app.yushield.YuShieldActivity" android:exported="false"/>
         <activity android:name="com.yuegchat.app.ui.SelfCheckActivity" android:exported="false" android:label="架构自检"/>
             <!-- 1.0.42：YEC 媒体管线只读共享私有文件（不导出、临时授权） -->

@@ -165,15 +165,24 @@ public final class MediaPanel {
         return CLOUD;
     }
 
-    /** 自检用：面板契约（12 格、3×4、动作齐全），不触发任何 UI */
+    /**
+     * 2.0.7：面板契约改为「按 ITEMS 实际长度」，不再硬编码 12 格。
+     * 2.0.6 把 3×4 扩成 4×4 16 格后忘了改这里，导致自检页 3 张卡片 +
+     * YEC 自检 3 项（1.0.51/1.0.52/1.0.53）连锁飘红——图一 107/110 的根因。
+     */
     public static boolean selfTest() {
-        return ITEMS.length == 12 && ITEMS[0].length == 4 && actionOf("ALBUM") == ALBUM
-                && actionOf("CLOUD") == CLOUD && actionOf("TRANSFER") == TRANSFER
-                && actionOf("VIDEO_CALL") == VIDEO_CALL;
+        return ITEMS.length == GRID_ROWS * GRID_COLS && ITEMS.length == 16
+                && ITEMS[0].length == 4
+                && actionOf("ALBUM") == ALBUM && actionOf("CLOUD") == CLOUD
+                && actionOf("TRANSFER") == TRANSFER && actionOf("VIDEO_CALL") == VIDEO_CALL
+                && actionOf("SCREEN_SHARE") == SCREEN_SHARE
+                && actionOf("DND") == DND;
     }
 
+    public static final int GRID_ROWS = 4, GRID_COLS = 4;
+
     public static String status() {
-        return "聊天加号面板 · 3×4 网格 12 项 · 贴底可收起 · 分组配色（YEC UI 契约）"
-                + " · 12 项全部映射可用能力";
+        return "聊天加号面板 · 4×4 网格 16 项 · 贴底可收起 · 分组配色（YEC UI 契约）"
+                + " · 16 项全部映射可用能力 · 屏幕分享为 MediaProjection 真共享";
     }
 }

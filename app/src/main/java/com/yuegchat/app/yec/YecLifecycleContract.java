@@ -27,17 +27,18 @@ package com.yuegchat.app.yec;
  */
 public final class YecLifecycleContract {
 
-    public static final String SIGNATURE = "yec-lifecycle/2.0.6";
+    public static final String SIGNATURE = "yec-lifecycle/2.0.7";
 
     /** 每帧/每秒/每次页面切换都会走到的路径 */
     public static final String[] HIGH_FREQUENCY = {
-            "onTick", "renderDiag", "onState", "loadMessages",
+            "onTick", "renderDiag", "onState", "loadMessages", "refresh",
             "surfaceCreated", "onResume", "onDraw"};
     /** 只允许在状态变化/显式用户动作里执行，高频路径出现即判违规 */
     public static final String[] HEAVY = {
             "configure(", ".start(", "release(", "MediaCodec",
-            "getWritableDatabase()", "rebaseline(", "new Thread(",
-            "createDecoderByType", "createByCodecName"};
+            "getWritableDatabase()", "getReadableDatabase()", "rebaseline(",
+            "new Thread(", "createDecoderByType", "createByCodecName",
+            "decodeForChat", "new SimpleDateFormat"};
 
     private static volatile long highFrequencyCalls = 0L, heavyInHigh = 0L;
     private static volatile String lastHeavy = "";
@@ -77,11 +78,12 @@ public final class YecLifecycleContract {
     public static String lastHeavy() { return lastHeavy; }
 
     public static boolean selfTest() {
-        return SIGNATURE.contains("2.0.6")
-                && HIGH_FREQUENCY.length >= 5 && HEAVY.length >= 6
+        return SIGNATURE.contains("2.0.7")
+                && HIGH_FREQUENCY.length >= 7 && HEAVY.length >= 10
                 && isHighFrequency("onTick") && isHighFrequency("renderDiag")
                 && !isHighFrequency("startVideo")
                 && !"setText".contains(HEAVY[1])
+                && isHighFrequency("loadMessages") && isHighFrequency("refresh")
                 && statusOf().contains("回归护栏");
     }
 

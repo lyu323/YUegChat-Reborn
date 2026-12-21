@@ -280,7 +280,7 @@ public final class YecDbChain {
         try {
             p(c).edit().putBoolean(K_VIOLATION, true).putString(K_DETAIL, lastDetail)
                     .putLong(K_COUNT, violations).apply();
-            com.yuegchat.app.yec.YecMetrics.get().installFailure();
+            com.yuegchat.app.yec.YecMetrics.get().integrityViolation();
             com.yuegchat.app.core.AppLog.e("YecDbChain", lastDetail);
         } catch (Throwable ignored) {}
         return verdict;

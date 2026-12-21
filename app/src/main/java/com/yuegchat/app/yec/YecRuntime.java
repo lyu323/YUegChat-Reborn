@@ -30,7 +30,7 @@ public final class YecRuntime {
      * （装了 27 个却显示 "27/26组件"）。从此所有口径只认这一个常量，
      * 自检用 installedCount()==TOTAL_COMPONENTS，不再靠字符串 contains 猜数。
      */
-    public static final int TOTAL_COMPONENTS = 29;
+    public static final int TOTAL_COMPONENTS = 30;
 
     private final java.util.List<String> failed = new java.util.concurrent.CopyOnWriteArrayList<String>();
     /** 2.0.4：版本变更首启进程内延后执行的重组件（0~10s 主线程零重活） */
@@ -141,6 +141,12 @@ public final class YecRuntime {
             if (!YecDbChain.selfTest())
                 guarded("YecRuntime.YecDbChain.contract",
                         new IllegalStateException("数据库行链契约异常"));
+        } });
+        // 2.0.7 第 30 组件：真屏幕共享（MediaProjection，与视频通话完全分离）
+        initDeferred("YecScreenShare", new Runnable() { @Override public void run() {
+            if (!YecScreenShare.selfTest())
+                guarded("YecRuntime.YecScreenShare.contract",
+                        new IllegalStateException("屏幕共享契约异常"));
         } });
         initDeferred("YecDbGuard", new Runnable() { @Override public void run() {
             YecDbGuard.init(app);

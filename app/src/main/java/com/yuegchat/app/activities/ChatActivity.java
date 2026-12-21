@@ -56,7 +56,9 @@ public class ChatActivity extends BaseActivity {
     private TextView statusView;
     /** 1.0.42：图片 / 视频 / 文件三条独立选择入口 */
     private static final int REQ_IMAGE = 100, REQ_VIDEO = 101, REQ_FILE = 102,
-            REQ_CAMERA = 104, REQ_CAMERA_PERM = 105, REQ_LOC_PERM = 106;
+            REQ_CAMERA = 104, REQ_CAMERA_PERM = 105, REQ_LOC_PERM = 106,
+            /** 2.0.7：MediaProjection 屏幕共享授权 */
+            REQ_SCREEN_SHARE = 107;
     /** 1.0.53：相机 EXTRA_OUTPUT 目标（FileProvider），拍摄回调按此 Uri 取原图 */
     private android.net.Uri cameraUri;
     /** 1.0.53：语音消息录制（点击开始 / 再点停止发送） */
@@ -547,14 +549,51 @@ public class ChatActivity extends BaseActivity {
         this.refreshHandler.removeCallbacksAndMessages(null);
     }
 
+    /** 2.0.7：IO 线程准备数据 → 主线程只绘制。防止 3 秒轮询累积主线程 IO/解密导致 ANR 退出 */
+    private volatile boolean loadingMessages = false;
+
+    private static final class Prepared {
+        java.util.List<Row> rows; String signature;
+        Prepared(java.util.List<Row> r, String s) { rows = r; signature = s; }
+    }
+
     public void loadMessages() {
-        // 3 秒轮询、收发消息、Activity 返回都会调这里；整体保护避免单条坏数据让整个 App 闪退
         if (isFinishing() || msgLayout == null || scrollView == null) return;
         if (android.os.Build.VERSION.SDK_INT >= 17 && isDestroyed()) return;
+        if (loadingMessages) return;   // 3 秒轮询与状态推送并发时不堆叠 IO 任务
+        loadingMessages = true;
+        com.yuegchat.app.yec.YecLifecycleContract.note("loadMessages", "AppExecutors.io");
+        com.yuegchat.app.core.AppExecutors.io(new Runnable() {
+            @Override public void run() {
+                final Prepared prep = prepareMessages();
+                com.yuegchat.app.core.AppExecutors.main(new Runnable() {
+                    @Override public void run() {
+                        loadingMessages = false;
+                        if (isFinishing() || (android.os.Build.VERSION.SDK_INT >= 17
+                                && isDestroyed()) || msgLayout == null || scrollView == null) return;
+                        if (prep == null) {
+                            lastMsgSignature = "";
+                            try { msgLayout.addView(UiKit.text(ChatActivity.this,
+                                    "消息加载异常，可下拉重试", 12, UiKit.TEXT_MUTED)); }
+                            catch (Throwable ignored) {}
+                            return;
+                        }
+                        if (prep.signature.equals(lastMsgSignature)) return;
+                        lastMsgSignature = prep.signature;
+                        renderRows(prep.rows);
+                    }
+                });
+            }
+        });
+    }
+
+    /** 只读库 + 解密 + 内容指纹，全部在 IO 线程；绝不在主线程碰 Cursor/密码学设备 */
+    private Prepared prepareMessages() {
         Cursor messages = null;
         java.util.ArrayList<Row> rows = new java.util.ArrayList<Row>();
         StringBuilder sig = new StringBuilder();
         String lastDate = "";
+        SimpleDateFormat fmt = new SimpleDateFormat("MM月dd日", Locale.getDefault());
         try {
             messages = hub.messages(this.friendId);
             while (messages != null && messages.moveToNext()) {
@@ -563,17 +602,15 @@ public class ChatActivity extends BaseActivity {
                 long ts = messages.getLong(messages.getColumnIndex(DatabaseHelper.COL_TIMESTAMP));
                 long rowId = -1;
                 try { rowId = messages.getLong(messages.getColumnIndex("id")); } catch (Throwable ignored) {}
-                String date = new SimpleDateFormat("MM月dd日", Locale.getDefault()).format(new Date(ts));
+                String date = fmt.format(new Date(ts));
                 boolean dateChanged = !date.equals(lastDate);
                 if (dateChanged) lastDate = date;
                 boolean mine = sender != null && sender.equals(this.currentAccount);
                 boolean recalled = rowId >= 0 && chat.recalled(rowId);
-                // 兼容历史明文与加密消息：解密失败不再一律显示「🔒 加密消息」
                 String text = recalled ? "消息已撤回"
                         : com.yuegchat.app.utils.MessageCodec.decodeForChat(stored, friendId);
                 if (!searchKey.isEmpty() && !text.contains(searchKey)) continue;
                 rows.add(new Row(mine, text, ts, rowId, recalled, dateChanged ? date : ""));
-                // 状态文本 / 表情回应 / 撤回态变化都要触发刷新，签名里一并计入
                 sig.append(mine ? 'M' : 'P').append('|').append(text).append('|').append(ts)
                    .append('|').append(rowId).append('|').append(recalled ? 1 : 0).append('|');
                 if (rowId >= 0) {
@@ -581,7 +618,6 @@ public class ChatActivity extends BaseActivity {
                     catch (Throwable ignored) {}
                     if (multiSelect) sig.append(selected.containsKey(rowId) ? 'S' : 'N');
                 }
-                // 1.0.43：媒体卡片随「文件到达 / 正在接收」变化而重渲染
                 if (text.startsWith(com.yuegchat.app.yec.YecMedia.PREFIX)) {
                     com.yuegchat.app.yec.YecMedia.Info mi =
                             com.yuegchat.app.yec.YecMedia.decode(text);
@@ -593,22 +629,17 @@ public class ChatActivity extends BaseActivity {
                 sig.append('\n');
             }
         } catch (Throwable t) {
-            com.yuegchat.app.core.AppLog.e("ChatActivity.loadMessages", t);
-            lastMsgSignature = "";   // 出错后下次强制重建一次
-            try { if (msgLayout != null) msgLayout.addView(
-                    UiKit.text(this, "消息加载异常，可下拉重试", 12, UiKit.TEXT_MUTED)); }
-            catch (Throwable ignored) {}
-            return;
+            com.yuegchat.app.core.AppLog.e("ChatActivity.prepareMessages", t);
+            return null;
         } finally {
             if (messages != null) try { messages.close(); } catch (Throwable ignored) {}
         }
-        String signature = (multiSelect ? "MULTI" : "NORM") + sig.toString()
-                + (multiSelect ? "|" + selected.size() : "");
-        // 1.0.41 打字/光标修复：3 秒轮询、状态推送、主题变更都会调到这里，
-        // 内容没变时绝不 removeAllViews —— 旧版每 3 秒重建整棵消息树，
-        // 会打断输入法连接、吞掉 EditText 光标，表现为「发完第一条想打第二条，光标不见了」。
-        if (signature.equals(lastMsgSignature)) return;
-        lastMsgSignature = signature;
+        return new Prepared(rows, (multiSelect ? "MULTI" : "NORM") + sig.toString()
+                + (multiSelect ? "|" + selected.size() : ""));
+    }
+
+    /** 主线程：只在内容指纹变化时重建消息树，不打断输入法连接 */
+    private void renderRows(java.util.List<Row> rows) {
         try {
             msgLayout.removeAllViews();
             for (Row r : rows) {
@@ -630,7 +661,7 @@ public class ChatActivity extends BaseActivity {
                 else addBubble(r.mine, r.text, r.ts, r.rowId, r.recalled);
             }
         } catch (Throwable t) {
-            com.yuegchat.app.core.AppLog.e("ChatActivity.render", t);
+            com.yuegchat.app.core.AppLog.e("ChatActivity.renderRows", t);
         }
         this.scrollView.post(new Runnable() {
             @Override public void run() {
@@ -1137,9 +1168,9 @@ public class ChatActivity extends BaseActivity {
                     case com.yuegchat.app.ui.MediaPanel.FAVORITE:
                         UiKit.go(ChatActivity.this, com.yuegchat.app.ui.CollectionActivity.class); break;
                     case com.yuegchat.app.ui.MediaPanel.SCREEN_SHARE:
-                        // 屏幕分享复用加密视频通话面：先建立 YEC 加密视频链路再共享画面
-                        UiKit.toast(ChatActivity.this, "已按屏幕分享场景发起加密视频通话");
-                        startVoip(true); break;
+                        // 2.0.7：屏幕分享 ≠ 视频通话。走 MediaProjection 采集整屏，
+                        // 加密帧经独立 UDP 端口发给对端，不拉起 VoipCallActivity
+                        startScreenShare(); break;
                     case com.yuegchat.app.ui.MediaPanel.SCREENSHOT:
                         screenshotChat(); break;
                     case com.yuegchat.app.ui.MediaPanel.REMIND:
@@ -1151,6 +1182,17 @@ public class ChatActivity extends BaseActivity {
                 }
             }
         });
+    }
+
+    /** 2.0.7：发起真屏幕共享，先取系统 MediaProjection 授权 */
+    private void startScreenShare() {
+        try {
+            android.media.projection.MediaProjectionManager mpm =
+                    (android.media.projection.MediaProjectionManager)
+                            getSystemService(MEDIA_PROJECTION_SERVICE);
+            if (mpm == null) { UiKit.toast(this, "本机不支持屏幕共享"); return; }
+            startActivityForResult(mpm.createScreenCaptureIntent(), REQ_SCREEN_SHARE);
+        } catch (Throwable t) { UiKit.toast(this, "无法启动屏幕共享授权"); }
     }
 
     private void startPicker(int req) {
@@ -1238,6 +1280,13 @@ public class ChatActivity extends BaseActivity {
             else if (com.yuegchat.app.ui.ChatInfoActivity.ACT_SEARCH.equals(act)) askSearch();
             else if (com.yuegchat.app.ui.ChatInfoActivity.ACT_NOTE.equals(act)) refreshTitle();
             else loadMessages();
+            return;
+        }
+        // 2.0.7：屏幕共享授权结果 —— 拿到 MediaProjection token 才发起共享会话
+        if (i == REQ_SCREEN_SHARE) {
+            com.yuegchat.app.yec.YecScreenShare.startHost(
+                    ChatActivity.this, friendId, i2, intent);
+            UiKit.toast(ChatActivity.this, "已发起屏幕共享（非视频通话）");
             return;
         }
         android.net.Uri uri = null; int kind = 0;
