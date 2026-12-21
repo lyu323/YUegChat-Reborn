@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2.0.13 从头重设计的 V5 语义色，与 UiV5 设计令牌同源 -->
+<resources>
+    <color name="v5_ink">#ff0b1020</color>
+    <color name="v5_surface">#ff141c33</color>
+    <color name="v5_raised">#ff1c2742</color>
+    <color name="v5_aurora">#ff5ef2c8</color>
+    <color name="v5_aurora_dim">#ff2fbfa0</color>
+    <color name="v5_coral">#ffff8a65</color>
+    <color name="v5_blue">#ff4d7cff</color>
+    <color name="v5_text">#fff4f8ff</color>
+    <color name="v5_text_sub">#ffc6d4ee</color>
+    <color name="v5_text_muted">#ff8fa3c4</color>
+    <color name="v5_line">#2a5ef2c8</color>
+</resources>

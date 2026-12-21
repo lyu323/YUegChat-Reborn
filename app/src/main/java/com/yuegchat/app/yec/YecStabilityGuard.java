@@ -19,9 +19,9 @@ import com.yuegchat.app.core.AppLog;
  */
 public final class YecStabilityGuard {
 
-    public static final String SIGNATURE = "yec-stability-v2/2.0.12";
+    public static final String SIGNATURE = "yec-stability-v3/2.0.13";
     public static final int MAX_DETAIL = 480;
-    public static final int MAX_TEXT = 900;
+    public static final int MAX_TEXT = 600;
     public static final long MAX_DIAG_MS = 2000L;
 
     private static final YecStabilityGuard I = new YecStabilityGuard();
@@ -79,7 +79,8 @@ public final class YecStabilityGuard {
 
     public static String status() {
         return SIGNATURE + " · 明细上限 " + MAX_DETAIL + " 字 / 文本上限 " + MAX_TEXT
-                + " 字 · 诊断间隔 ≥" + MAX_DIAG_MS + "ms · 折叠 " + I.clips + " 次"
+                + " 字 · 诊断间隔 ≥" + MAX_DIAG_MS + "ms · 悬浮窗 ensure 限频 2s"
+                + " · 权威色板防重入 · 折叠 " + I.clips + " 次"
                 + " · 保持首启门控/低分配轮询/渲染去抖/退出硬契约不回退";
     }
 
@@ -88,7 +89,7 @@ public final class YecStabilityGuard {
         StringBuilder b = new StringBuilder();
         for (int i = 0; i < 400; i++) b.append(item).append(i).append(" · ");
         String c = clipDetail(b.toString());
-        return SIGNATURE.contains("2.0.12") && MAX_DETAIL == 480
+        return SIGNATURE.contains("2.0.13") && MAX_DETAIL == 480 && MAX_TEXT == 600
                 && c.length() <= MAX_TEXT && c.contains("明细已折叠")
                 && clipDetail("✘ 唯一失败项 · " + b.toString()).contains("唯一失败项")
                 && limitText("").isEmpty()

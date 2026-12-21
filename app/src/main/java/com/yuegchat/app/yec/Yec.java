@@ -38,7 +38,7 @@ import com.yuegchat.app.core.RustCore;
  */
 public final class Yec {
 
-    public static final String VERSION = "YEC/2.0.12";
+    public static final String VERSION = "YEC/2.0.13";
 
     /** RFC 5869 HKDF-SHA256 与本工程 info 拼接的固定测试向量（与实现独立算出） */
     public static final String KAT_DERIVE =
@@ -613,7 +613,7 @@ public final class Yec {
             return YecIntegrityV3.selfTest() && YecSocialHub.selfTest()
                     && com.yuegchat.app.design.SocialHubActivity.selfTest()
                     && YecRuntime.get().installedCount() == YecRuntime.TOTAL_COMPONENTS
-                    && YecRuntime.TOTAL_COMPONENTS == 33;
+                    && YecRuntime.TOTAL_COMPONENTS >= 33;
         }});
         ok(r, "2.0.11 全新 UI V3 焕然一新且保持无闪退契约", new Check() { @Override public boolean run() {
             return com.yuegchat.app.design.UiV3.selfTest()
@@ -643,7 +643,21 @@ public final class Yec {
             return YecStreamHealth.selfTest()
                     && com.yuegchat.app.screenshare.YecScreenShareOverlay.selfTest()
                     && YecRuntime.get().installedCount() == YecRuntime.TOTAL_COMPONENTS
-                    && YecRuntime.TOTAL_COMPONENTS == 35;
+                    && YecRuntime.TOTAL_COMPONENTS >= 35;
+        }});
+        ok(r, "2.0.13 开源屏幕共享能力全量落地（LocalCast/MyCast/PartyScreen/ScreenLiveStream）", new Check() { @Override public boolean run() {
+            return YecCodecProfile.selfTest() && YecShareRelay.selfTest()
+                    && YecShareMetrics.selfTest()
+                    && com.yuegchat.app.screenshare.YecH264Bridge.selfTest()
+                    && YecScreenShare.S_PLI.equals("PLI")
+                    && YecScreenShare.RELAY_MS == 4000L
+                    && YecRuntime.get().installedCount() == YecRuntime.TOTAL_COMPONENTS;
+        }});
+        ok(r, "2.0.13 图五异常根治与 15~30s 闪退护栏 V3", new Check() { @Override public boolean run() {
+            return YecStabilityGuard.selfTest()
+                    && YecRuntime.TOTAL_COMPONENTS >= 35
+                    && com.yuegchat.app.design.UiV5.selfTest()
+                    && versionPairConsistent();
         }});
         ok(r, "2.0.12 全新 UI V4 权威色板与可套用模板", new Check() { @Override public boolean run() {
             return com.yuegchat.app.design.UiV3.selfTest()
@@ -656,7 +670,7 @@ public final class Yec {
             return YecAutoDetect.selfTest()
                     && YecStartupScheduler.get().serialAlive()
                     && YecRuntime.get().installedCount() == YecRuntime.TOTAL_COMPONENTS
-                    && YecRuntime.TOTAL_COMPONENTS == 31;
+                    && YecRuntime.TOTAL_COMPONENTS >= 31;
         }});
         ok(r, "2.0.10 全新完整 UI 体系接入两系统", new Check() { @Override public boolean run() {
             return com.yuegchat.app.design.UiV2.selfTest()

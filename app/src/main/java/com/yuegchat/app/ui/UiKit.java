@@ -409,8 +409,9 @@ public final class UiKit {
     public static LinearLayout card(Context c) {
         LinearLayout l = (LinearLayout) XmlUi.card(c);
         // 1.0.41：纯静态底色，不再叠加任何玻璃/磨砂/特效层
-        GradientDrawable bg = round(C_1C2333, 8, c);
-        try { bg.setStroke(dp(c, 1), (CYAN_BRIGHT & 0x00FFFFFF) | 0x1A000000); }
+        // 2.0.13 V5：20dp 大圆角 + 1dp 极光细描边
+        GradientDrawable bg = round(C_1C2333, 20, c);
+        try { bg.setStroke(dp(c, 1), (CYAN_BRIGHT & 0x00FFFFFF) | 0x2A000000); }
         catch (Throwable ignored) {}
         l.setBackground(bg);
         int pad = dp(c, Tokens.SPACE_M);
@@ -500,12 +501,11 @@ public final class UiKit {
 
     /** 统一主按钮 */
     public static TextView primaryButton(Context c, String s, View.OnClickListener click) {
-        TextView t = text(c, s, 15, BG_DEEP);
+        TextView t = text(c, s, 15, com.yuegchat.app.design.UiV5.INK);
         t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setGravity(Gravity.CENTER);
-        // 2.0.12：M3 Expressive 情感化渐变（电光青 → 柔紫）+ 8dp 默认形状，
-        // 与 2.0.11 之前的「青→蓝 12dp」明显不同，全 App 主按钮同步焕新
-        try { t.setBackground(gradient(CYAN_BRIGHT, PURPLE, 8, c)); }
+        // 2.0.13 V5：极光青绿 → 深蓝渐变 + 12dp 控件圆角（从头重设计形态）
+        try { t.setBackground(gradient(CYAN_BRIGHT, BLUE, 12, c)); }
         catch (Throwable ignored) { t.setBackgroundResource(R.drawable.bg_button); }
         t.setPadding(dp(c, Tokens.SPACE_M + 2), dp(c, 13), dp(c, Tokens.SPACE_M + 2), dp(c, 13));
         if (click != null) { t.setOnClickListener(click); press(t); }

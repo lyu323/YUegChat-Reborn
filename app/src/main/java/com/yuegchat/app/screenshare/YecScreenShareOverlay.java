@@ -40,7 +40,7 @@ import com.yuegchat.app.yec.YecScreenShare;
  */
 public final class YecScreenShareOverlay {
 
-    public static final String SIGNATURE = "yec-overlay/2.0.12";
+    public static final String SIGNATURE = "yec-overlay/2.0.13";
     private static volatile View floating = null;
     private static volatile WindowManager wm = null;
     private static volatile String state = "未启用";
@@ -87,7 +87,7 @@ public final class YecScreenShareOverlay {
     public static void ensure(final Context c, final String peer, final String mode) {
         if (c == null) return;
         long now = System.currentTimeMillis();
-        if (now - lastEnsure < 600L) return;
+        if (now - lastEnsure < 2000L) return;
         lastEnsure = now;
         final String m = mode == null ? "host" : mode;
         final String p = peer == null ? "" : peer;
@@ -216,7 +216,7 @@ public final class YecScreenShareOverlay {
     }
 
     public static boolean selfTest() {
-        return SIGNATURE.contains("2.0.12")
+        return SIGNATURE.contains("2.0.13")
                 && status().contains("通知栏")
                 && status().contains("会话期显示")
                 && status().contains("FloatWindow");

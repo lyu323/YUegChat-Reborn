@@ -68,6 +68,14 @@ public final class ScreenShareService extends Service {
     private SecretKeySpec key;
     private long frameSeq = 0, lastFrameAt = 0, lastHash = 0;
     private int beatTick = 0;
+    /** 2.0.13：PartyScreen 式 PLI 关键帧请求（MyCast 动态码率 / 关键帧请求口径） */
+    private static volatile boolean keyFrameRequested = false;
+    public static void requestKeyFrame() { keyFrameRequested = true; }
+    public static boolean consumeKeyFrame() {
+        boolean v = keyFrameRequested;
+        keyFrameRequested = false;
+        return v;
+    }
     private int staleFrames = 0, rebuilds = 0, noFrameTicks = 0;
     private long watchdogLastSeq = 0;
     private int realW = 0, realH = 0, realDpi = 0;
@@ -186,7 +194,8 @@ public final class ScreenShareService extends Service {
                     YecScreenShare.SCREEN_PORT);
             beginCapture();
             running = true;
-            YecScreenShare.noteService("采集中 · 对端 " + ip);
+            // 2.0.13：真实采集就绪才置位（不再由 startSession 提前谎报）
+            YecScreenShare.noteCaptureStarted();
             ScreenShareAudio.start(getApplicationContext(), ip, key);
         } catch (Throwable t) {
             YecScreenShare.noteError("采集启动失败：" + t.getClass().getSimpleName()
@@ -284,6 +293,8 @@ public final class ScreenShareService extends Service {
                     noFrameTicks++;
                     if (noFrameTicks >= 2) rebuildDisplay(noFrameTicks >= 4);
                 } else { noFrameTicks = 0; watchdogLastSeq = frameSeq; }
+                // 2.0.13：LocalCast 自动重连 / Echoshare 自动恢复 —— 信令重发泵
+                try { YecScreenShare.pump(ScreenShareService.this); } catch (Throwable ignored) {}
                 // 2.0.12：Echoshare 心跳 + DroidLink 4s 保活 + 悬浮窗权限变化重试
                 try { YecScreenShareOverlay.ensure(ScreenShareService.this,
                         YecScreenShare.peer(), "host"); } catch (Throwable ignored) {}
@@ -315,8 +326,15 @@ public final class ScreenShareService extends Service {
             if (bw > image.getWidth())
                 scaled = Bitmap.createBitmap(bmp, 0, 0, image.getWidth(), image.getHeight());
             else scaled = bmp;
+            // 2.0.13：PartyScreen/MyCast 按链路状况自适应画质与关键帧请求
+            if (consumeKeyFrame()) {
+                // JPEG 链路等价响应 PLI：抬回质量偏移，下一帧即清晰关键帧
+                try { com.yuegchat.app.yec.YecCodecProfile.onFrameFrags(1);
+                      com.yuegchat.app.yec.YecShareMetrics.onPli(); }
+                catch (Throwable ignored) {}
+            }
             jpegOut.reset();
-            int q = YecScreenShare.jpegQuality();
+            int q = com.yuegchat.app.yec.YecCodecProfile.effectiveQuality();
             scaled.compress(Bitmap.CompressFormat.JPEG, q, jpegOut);
             // 2.0.11 自适应降质（借鉴 Lumen「丢弃陈旧帧而非堆积延迟」）：
             // 单帧分片预算 420 片，超预算先降质重压一次，仍超则丢该帧，绝不堆积陈旧帧
@@ -343,6 +361,10 @@ public final class ScreenShareService extends Service {
             YecScreenShare.noteFrags(frags.length);
             YecScreenShare.noteSent();
             YecScreenShare.noteFrameSent(frame.length);
+            try {
+                com.yuegchat.app.yec.YecCodecProfile.onFrameFrags(frags.length);
+                com.yuegchat.app.yec.YecShareMetrics.onTx(frame.length);
+            } catch (Throwable ignored) {}
             // 2.0.10：画面内容冻结检测（用户「切应用看不见」的核心修复）
             long h = YecScreenShare.frameHash(jpeg);
             if (h == lastHash) staleFrames++;
@@ -369,6 +391,7 @@ public final class ScreenShareService extends Service {
 
     private void stopAll() {
         running = false;
+        try { YecScreenShare.noteCaptureStopped(); } catch (Throwable ignored) {}
         try { YecScreenShareOverlay.detach(); } catch (Throwable ignored) {}
         try { ScreenShareAudio.stop(); } catch (Throwable ignored) {}
         synchronized (displayLock) {

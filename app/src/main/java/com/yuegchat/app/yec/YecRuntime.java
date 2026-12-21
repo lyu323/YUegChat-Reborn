@@ -30,7 +30,7 @@ public final class YecRuntime {
      * （装了 27 个却显示 "27/26组件"）。从此所有口径只认这一个常量，
      * 自检用 installedCount()==TOTAL_COMPONENTS，不再靠字符串 contains 猜数。
      */
-    public static final int TOTAL_COMPONENTS = 35;
+    public static final int TOTAL_COMPONENTS = 38;
 
     private final java.util.List<String> failed = new java.util.concurrent.CopyOnWriteArrayList<String>();
     /** 2.0.4：版本变更首启进程内延后执行的重组件（0~10s 主线程零重活） */
@@ -177,6 +177,27 @@ public final class YecRuntime {
                 + installed + "/" + TOTAL_COMPONENTS + " 组件 · ready=" + ready);
         } catch (Throwable ignored) {}
         // 2.0.4：生产轻量自检也纳入延后补装，首启进程 0~10s 零后台线程
+        // 2.0.13 第 36 组件：LocalCast/MyCast/PartyScreen 编码档位与自适应
+        initDeferred("YecCodecProfile", new Runnable() { @Override public void run() {
+            YecCodecProfile.init(app);
+            if (!YecCodecProfile.selfTest())
+                guarded("YecRuntime.YecCodecProfile.contract",
+                        new IllegalStateException("编码档位契约异常"));
+        } });
+        // 2.0.13 第 37 组件：LocalCast/MyCast/DroidLink 自动重连与 mDNS 发现
+        initDeferred("YecShareRelay", new Runnable() { @Override public void run() {
+            YecShareRelay.init(app);
+            if (!YecShareRelay.selfTest())
+                guarded("YecRuntime.YecShareRelay.contract",
+                        new IllegalStateException("自动重连契约异常"));
+        } });
+        // 2.0.13 第 38 组件：ScreenLiveStream/LocalCast 收发合一健康卡
+        initDeferred("YecShareMetrics", new Runnable() { @Override public void run() {
+            YecShareMetrics.init(app);
+            if (!YecShareMetrics.selfTest())
+                guarded("YecRuntime.YecShareMetrics.contract",
+                        new IllegalStateException("收发观测契约异常"));
+        } });
         // 2.0.12 第 34 组件：稳定性护栏 V2（自检明细限长，杜绝 3~10s 主线程布局风暴）
         initDeferred("YecStabilityGuard", new Runnable() { @Override public void run() {
             YecStabilityGuard.init(app);

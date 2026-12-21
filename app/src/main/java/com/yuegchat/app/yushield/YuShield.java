@@ -30,7 +30,7 @@ import java.util.List;
  */
 public final class YuShield {
 
-    public static final String VERSION = "YUS/2.0.12";
+    public static final String VERSION = "YUS/2.0.13";
 
     private static final YuShield I = new YuShield();
     public static YuShield get() { return I; }
@@ -176,6 +176,17 @@ public final class YuShield {
                         + com.yuegchat.app.yec.YecRootProbe.comboThreshold(),
                         YuShieldPolicy.W_BACKEND,
                         com.yuegchat.app.yec.YecRootProbe.result().rooted));
+            } catch (Throwable ignored) {}
+            try {
+                // 2.0.13：开源屏幕共享能力落地两系统
+                out.add(new YuShieldReport.Item("YEC 开源屏幕共享能力与两系统联动",
+                        com.yuegchat.app.yec.YecCodecProfile.status()
+                        + "\n" + com.yuegchat.app.yec.YecCodecProfile.get().snapshot()
+                        + "\n" + com.yuegchat.app.yec.YecShareRelay.status()
+                        + "\n" + com.yuegchat.app.yec.YecShareMetrics.status()
+                        + "\n" + new com.yuegchat.app.screenshare.YecH264Bridge().status()
+                        + "\n" + com.yuegchat.app.design.UiV5.status(),
+                        YuShieldPolicy.W_BACKEND, false));
             } catch (Throwable ignored) {}
             try {
                 // 2.0.12：稳定性护栏与链路健康（3~10s 闪退 / 远端结束治理）

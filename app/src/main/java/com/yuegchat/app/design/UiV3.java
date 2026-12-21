@@ -29,7 +29,7 @@ import com.yuegchat.app.ui.UiKit;
  */
 public final class UiV3 {
 
-    public static final String SIGNATURE = "yuegchat-ui-v3/2.0.12";
+    public static final String SIGNATURE = "yuegchat-ui-v3/2.0.13";
     public static final String[] REFERENCES = {
             "Material 3 Expressive", "FormaUI", "Compose-Settings",
             "ComposeCookBook", "fluentui-android", "EzChat/HTQ_QQ/SHChatMessageUI"
@@ -69,7 +69,10 @@ public final class UiV3 {
      * 本方法作为**唯一权威重贴入口**，挂到 applyTheme 与 syncFromSystems 末尾，
      * 保证任何时刻取色都是新设计语言；只赋值、不调用同步方法、不 emit 事件，绝不递归。
      */
-    public static void overlay() { applyV3Palette(); }
+    public static void overlay() {
+        // 2.0.13：V5 为最终权威色板（从头重设计）；V3 保留为兼容兼容层
+        try { com.yuegchat.app.design.UiV5.palette(); } catch (Throwable ignored) {}
+    }
 
     /** 覆写 UiKit 可变色板 → 旧页面整体换色；语义色仍由两系统权威覆盖 */
     private static void applyV3Palette() {
@@ -202,7 +205,7 @@ public final class UiV3 {
     }
 
     public static boolean selfTest() {
-        return SIGNATURE.contains("2.0.12")
+        return SIGNATURE.contains("2.0.13")
                 && REFERENCES.length == 6 && DEFAULT_CORNER == 8
                 && SHAPE_FULL > SHAPE_LARGE
                 && status().contains("FormaUI")

@@ -470,3 +470,33 @@ YEC/YU盾 2.0.12、`yec-screenshare/2.0.12`、`yec-overlay/2.0.12`、
 `yec-stability-v2/2.0.12`、`yec-stream-health/2.0.12`、`yuegchat-ui-v3/2.0.12`、
 `yuegchat-ui-template/2.0.12`；组件 35、YU盾 报告 39 项、自检页 135 卡片、
 YEC 自检 93 项、审计 201 项（35 组）。
+
+---
+
+## 附：2.0.13 逐项增补
+
+### 第 36/37/38 组件
+| 组件 | 是什么 / 干什么 | 配合 | 核心度 |
+| --- | --- | --- | --- |
+| `YecCodecProfile` | 预设/动态质量/PLI 限速/丢片自适应/H.264 能力 | Service 采集、观看页 PLI、YU盾 报告 | ★★ |
+| `YecShareRelay` | mDNS 发现、地址兜底、自动重连统计 | `YecTransfer.hostFor`、观看页静默重连 | ★★ |
+| `YecShareMetrics` | 收发合一 FPS/码率/RTT 健康卡 | 采集/观看计数、诊断、V5 模板页 | ★★ |
+
+### 新增类
+| 类 | 是什么 | 干什么用 | 核心度 |
+| --- | --- | --- | --- |
+| `YecH264Bridge` | MediaCodec video/avc Surface 硬编桥 | 能力探测/建编码器/取 NAL/关键帧/动态码率，零第三方依赖 | ★★ |
+| `UiV5` | 全新设计语言 | 从头重定色/形/字/间距令牌与组件工厂，权威色板防重入 | ★★ |
+| `UiV5Activity` + `activity_ui_v5.xml` + `colors_v5.xml` | V5 模板页与资源 | 直接套用的整套 View 模板 | ★ |
+
+### 关键修复
+`onSignal` extra 只取 f[2] → 取第 2 个 `|` 之后全部；`pump()` 重发泵；
+START/ACCEPT 幂等；`sessionReady` 由 Service 真实采集回调；
+观看端静默不再 `noteRemoteStopped`；`linkStats` 心跳显示修正；
+图五两项判据 `== 33/31` → `>=` 下界；诊断 600 字上限、ensure 2s 限频、色板防重入。
+
+### 数字
+YEC/YU盾 2.0.13、`yec-screenshare/2.0.13`、`yec-overlay/2.0.13`、
+`yec-stability-v3/2.0.13`、`yec-codec-profile/2.0.13`、`yec-share-relay/2.0.13`、
+`yec-share-metrics/2.0.13`、`yec-h264-bridge/2.0.13`、`yuegchat-ui-v5/2.0.13`；
+组件 38、YU盾 报告 40 项、自检页 138 卡片、YEC 自检 95 项、审计 208 项（36 组）。

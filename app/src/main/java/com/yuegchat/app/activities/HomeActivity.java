@@ -80,7 +80,7 @@ public class HomeActivity extends BaseActivity {
         super.onCreate(bundle);
         UiKit.applyImmersive(this);
         // 2.0.10：全新 UI 架构全局接入（主题/语义色/字号，不改 XML 结构）
-        try { com.yuegchat.app.design.UiV3.applyGlobal(this); } catch (Throwable ignored) {}
+        try { com.yuegchat.app.design.UiV5.applyGlobal(this); } catch (Throwable ignored) {}
         // 点击通知直达对应会话（避免只回消息页还要再点一次）
         try {
             String openPeer = getIntent().getStringExtra("open_peer");

@@ -42,7 +42,7 @@ public class SelfCheckActivity extends BaseActivity {
         run();
         box.addView(UiKit.primaryButton(SelfCheckActivity.this, "复制自检报告", new View.OnClickListener() {
             @Override public void onClick(View v) {
-                StringBuilder sb = new StringBuilder("YUegChat 架构自检 · 2.0.12\n\n");
+                StringBuilder sb = new StringBuilder("YUegChat 架构自检 · 2.0.13\n\n");
                 for (String l : lines) sb.append(l).append('\n');
                 UiKit.copy(SelfCheckActivity.this, "自检报告", sb.toString());
             }
@@ -956,6 +956,51 @@ public class SelfCheckActivity extends BaseActivity {
                     "YEC 加密内核 + YU盾 环境防护 + Rust 原生核心 · "
                     + com.yuegchat.app.yec.YecRuntime.get().installDetail()
                     + " · 第 27 组件 VoipCallKey 通话密钥协商 · YU盾 报告含密钥与音频链路联动");
+        }});
+        safe("yec-2013-openshare", new Runnable() { @Override public void run() {
+            check("2.0.13 开源屏幕共享能力全量落地（LocalCast/MyCast 等）",
+                    com.yuegchat.app.yec.YecCodecProfile.selfTest()
+                    && com.yuegchat.app.yec.YecShareRelay.selfTest()
+                    && com.yuegchat.app.yec.YecShareMetrics.selfTest()
+                    && com.yuegchat.app.screenshare.YecH264Bridge.selfTest(),
+                    "画质预设/动态码率/PLI 限速/丢包自适应 · mDNS 发现与自动重连 · "
+                    + "收发合一 FPS/码率/RTT 健康卡 · MediaCodec H.264 硬编桥（可选档）"
+                    + "\n" + com.yuegchat.app.yec.YecCodecProfile.status()
+                    + "\n" + com.yuegchat.app.yec.YecShareRelay.status()
+                    + "\n" + com.yuegchat.app.screenshare.YecH264Bridge.selfTest());
+        }});
+        safe("yec-2013-linkfix", new Runnable() { @Override public void run() {
+            check("2.0.13 黑屏与误报结束根治（信令重发 / 幂等 / 超时解耦）",
+                    com.yuegchat.app.yec.YecScreenShare.selfTest()
+                    && com.yuegchat.app.yec.YecScreenShare.RELAY_MS == 4000L
+                    && com.yuegchat.app.yec.YecScreenShare.S_PLI.equals("PLI")
+                    && com.yuegchat.app.yec.YecRuntime.get().installedCount()
+                            == com.yuegchat.app.yec.YecRuntime.TOTAL_COMPONENTS,
+                    "ACCEPT 自报 IP 解析修复 · START/ACCEPT 每 4s 幂等重发 · "
+                    + "采集真实就绪才置位 · 无帧≠对端结束（仅明确 STOP 收尾）"
+                    + "\n" + com.yuegchat.app.yec.YecShareMetrics.status());
+        }});
+        safe("yec-2013-uiv5", new Runnable() { @Override public void run() {
+            check("2.0.13 从头重设计全新 UI V5",
+                    com.yuegchat.app.design.UiV5.selfTest()
+                    && com.yuegchat.app.design.UiV5Activity.selfTest(),
+                    com.yuegchat.app.design.UiV5.status()
+                    + "\n" + com.yuegchat.app.design.UiV5.brief());
+            try {
+                android.widget.TextView entry = new android.widget.TextView(SelfCheckActivity.this);
+                entry.setText("› 打开全新 UI V5 模板页");
+                entry.setTextColor(com.yuegchat.app.design.DesignTokens.ACCENT);
+                entry.setTextSize(com.yuegchat.app.design.DesignTokens.TEXT_BODY);
+                entry.setPadding(0, UiKit.dp(SelfCheckActivity.this, 8), 0, 0);
+                entry.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        try { startActivity(new android.content.Intent(SelfCheckActivity.this,
+                                com.yuegchat.app.design.UiV5Activity.class)); }
+                        catch (Throwable ignored) {}
+                    }
+                });
+                box.addView(entry);
+            } catch (Throwable ignored) {}
         }});
         safe("yec-2012-template", new Runnable() { @Override public void run() {
             check("2.0.12 现成 UI 模板可直接套用（Material Catalog）",

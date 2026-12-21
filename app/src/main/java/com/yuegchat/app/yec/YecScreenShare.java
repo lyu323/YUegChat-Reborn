@@ -39,11 +39,11 @@ import javax.crypto.spec.SecretKeySpec;
  */
 public final class YecScreenShare {
 
-    public static final String SIGNATURE = "yec-screenshare/2.0.12";
+    public static final String SIGNATURE = "yec-screenshare/2.0.13";
     /** 控制信令前缀（TransportHub 识别为内部控制报文，不落消息库） */
     public static final String PREFIX = "YECSS:";
     public static final String S_START = "START", S_ACCEPT = "ACCEPT", S_STOP = "STOP",
-            S_QUALITY = "QUALITY", S_BEAT = "BEAT";
+            S_QUALITY = "QUALITY", S_BEAT = "BEAT", S_PLI = "PLI";
     /** 屏幕帧 47838 / 伴随语音 47839；音频通话 47836、视频通话 47837 */
     public static final int SCREEN_PORT = 47838, VOICE_PORT = 47839;
     /** 2.0.10：完整画面 + 12fps 实时（原 8fps 且 ROM 镜像冻结无检测） */
@@ -82,6 +82,10 @@ public final class YecScreenShare {
     private static volatile long lastBeatAt = 0, lastFrameAt = 0, bytesSent = 0;
     private static volatile boolean remoteStopped = false;
     public static final long BEAT_MS = 4000L, REMOTE_TIMEOUT_MS = 12000L;
+    /** 2.0.13：信令重发/自动重连节拍（LocalCast 自动重连 / Echoshare 自动恢复 / DroidLink） */
+    public static final long RELAY_MS = 4000L;
+    private static volatile long lastPump = 0, lastAcceptAt = 0, lastStartAt = 0;
+    private static volatile String waitNote = "";
     /** 2.0.11：悬浮窗状态（LAN-Meeting 悬浮小窗思路） */
     private static volatile String overlayState = "未启用";
     private static volatile long lastRecvSeq = 0;
@@ -132,15 +136,74 @@ public final class YecScreenShare {
     public static boolean remoteStopped() { return remoteStopped; }
     public static String linkStats() {
         long now = System.currentTimeMillis();
-        long span = Math.max(1000L, now - (lastFrameAt == 0 ? now - 1000L : lastFrameAt));
+        long ref = Math.max(lastFrameAt, lastBeatAt);
+        long span = Math.max(1000L, now - (ref == 0 ? now - 1000L : ref));
         long kbps = bytesSent * 8L / 1000L / Math.max(1L, span / 1000L);
+        String beat = ref == 0 ? "等待建立"
+                : (now - ref <= BEAT_MS * 2 ? "在线" : "静默");
         return "实时 " + frameRate() + "fps 目标 / 约 " + kbps + " kbps"
-                + " · 心跳 " + (now - lastBeatAt < REMOTE_TIMEOUT_MS ? "在线" : "超时")
-                + " · 对端 " + (remoteStopped ? "已结束" : "会话中");
+                + " · 心跳 " + beat
+                + " · 对端 " + (remoteStopped ? "已结束" : "会话中")
+                + (waitNote.isEmpty() ? "" : " · " + waitNote);
     }
     public static void noteBeat() {
         lastBeatAt = System.currentTimeMillis();
         try { YecStreamHealth.onBeat(); } catch (Throwable ignored) {}
+    }
+    /** 2.0.13：等待对端画面≠对端结束（图三误报根治） */
+    public static void noteWaiting(String s) { waitNote = s == null ? "" : s; }
+    public static String waitNote() { return waitNote; }
+    /** 2.0.13：由 Service 真实开始/结束采集回调，诊断不再说谎 */
+    public static void noteCaptureStarted() { sessionReady = true; noteService("采集中 · 对端 " + activeIp); noteWaiting(""); }
+    public static void noteCaptureStopped() { sessionReady = false; }
+    public static long lastBeatAt() { return lastBeatAt; }
+    public static long lastFrameAt() { return lastFrameAt; }
+
+    /**
+     * 2.0.13 信令重发泵（借鉴 LocalCast 自动重连 / Echoshare 心跳自动恢复 /
+     * DroidLink 4s 保活 / MyCast 动态发现）：由既有 2s tick 调用，**不新建线程**。
+     * 控制报文不进在途台账（TransportHub.isControl 判定），此前 START/ACCEPT 只发一次，
+     * UDP 丢一包就永久「会话未就绪 / 一帧都收不到」——正是图一图四黑屏的根因。
+     */
+    public static void pump(Context c) {
+        if (c == null) return;
+        long now = System.currentTimeMillis();
+        if (now - lastPump < 1900L) return;
+        lastPump = now;
+        try {
+            final Context app = c.getApplicationContext();
+            if (app == null || activePeer.isEmpty()) return;
+            if (viewing) {
+                // 首帧到达前每 4s 重发 ACCEPT（幂等），让 host 重新拿到地址与公钥
+                if (framesRecv == 0 && now - lastAcceptAt >= RELAY_MS) {
+                    lastAcceptAt = now;
+                    send(app, activePeer, S_ACCEPT,
+                            YuegKeyExchange.publicHex(app) + "|" + localIp(app));
+                }
+                if (now - lastBeatAt >= BEAT_MS) send(app, activePeer, S_BEAT, "");
+                if (framesRecv == 0) noteWaiting("等待对端画面 · 已重发接收确认 "
+                        + "（对端会话未就绪时不会误判结束）");
+            } else if (hosting) {
+                // 会话未建立前重发 START；已建立则只心跳
+                if (!sessionReady && now - lastStartAt >= RELAY_MS) {
+                    lastStartAt = now;
+                    send(app, activePeer, S_START,
+                            YuegKeyExchange.publicHex(app) + "|" + localIp(app));
+                }
+                if (now - lastBeatAt >= BEAT_MS) send(app, activePeer, S_BEAT, "");
+                // 地址兜底：mDNS/发现表可能在会话建立后才更新（MyCast / ScrcpyForAndroid）
+                if (activeIp.isEmpty()) {
+                    String h = YecTransfer.hostFor(app, activePeer);
+                    if (h != null && !h.isEmpty()) {
+                        if (h.contains(":")) h = h.substring(0, h.lastIndexOf(':'));
+                        activeIp = h;
+                        noteService("已解析对端地址 " + h);
+                    }
+                }
+            }
+        } catch (Throwable t) {
+            try { com.yuegchat.app.core.AppLog.e("YecScreenShare.pump", t); } catch (Throwable ignored) {}
+        }
     }
     public static void noteFrameSent(int bytes) {
         lastFrameAt = System.currentTimeMillis();
@@ -212,9 +275,9 @@ public final class YecScreenShare {
     /** ACCEPT 到达：把对端地址/公钥送进已在运行的前台服务，开始采集 + 伴随语音 */
     private static void startSession(Context app, String ip, String pub) {
         try {
+            // sessionReady 由 Service 真正 beginCapture 成功后回调置位，不再提前谎报
             com.yuegchat.app.screenshare.ScreenShareService.session(app, ip, pub, activePeer);
-            sessionReady = true;
-            noteService("采集中 · 对端 " + ip);
+            noteService("采集会话下发 · 对端 " + ip + "（等待采集就绪）");
         } catch (Throwable t) {
             noteError("开启会话失败：" + t.getClass().getSimpleName());
             AppLog.e("YecScreenShare.startSession", t);
@@ -227,9 +290,14 @@ public final class YecScreenShare {
         try {
             final Context app = c == null ? App.app() : c.getApplicationContext();
             if (app == null) return;
-            String[] f = payload.substring(PREFIX.length()).split("\\|", -1);
-            String type = f.length > 0 ? f[0] : "";
-            String extra = f.length > 2 ? f[2] : "";
+            final String rest = payload.substring(PREFIX.length());
+            int p1 = rest.indexOf('|');
+            int p2 = p1 < 0 ? -1 : rest.indexOf('|', p1 + 1);
+            // 2.0.13 关键修复：extra 是第 2 个 '|' 之后的**全部**内容。
+            // 旧版只取 f[2]，把 ACCEPT 里 "|公钥|自报IP" 的 IP 段直接丢掉，
+            // host 只能依赖 sourceIp，拿不到地址就永久「会话未就绪」→ 0 帧黑屏。
+            String extra = p2 < 0 ? "" : rest.substring(p2 + 1);
+            String type = p1 < 0 ? rest : rest.substring(0, p1);
             String[] e = extra.split("\\|", -1);
             String pub = e.length > 0 ? e[0] : "";
             String ip = (sourceIp != null && !sourceIp.isEmpty()
@@ -237,14 +305,22 @@ public final class YecScreenShare {
                     : (e.length > 1 ? e[1] : "");
             if (ip != null && ip.contains(":")) ip = ip.substring(0, ip.lastIndexOf(':'));
             if (S_START.equals(type)) {
+                // 2.0.13 幂等：重复 START 只回 ACCEPT，绝不 resetSession 清掉观看状态
+                if (viewing && from.equals(activePeer)) {
+                    noteBeat();
+                    send(app, from, S_ACCEPT,
+                            YuegKeyExchange.publicHex(app) + "|" + localIp(app));
+                    return;
+                }
                 resetSession();
                 activePeer = from; activePub = pub; activeIp = ip;
                 if (ip == null || ip.isEmpty()) ip = YecTransfer.hostFor(app, from);
                 if (ip != null && ip.contains(":")) ip = ip.substring(0, ip.lastIndexOf(':'));
                 activeIp = ip == null ? "" : ip;
                 viewing = true; hosting = false; sessionReady = true;
-                clearRemoteStopped(); noteBeat();
+                clearRemoteStopped(); noteBeat(); lastAcceptAt = System.currentTimeMillis();
                 try { YecStreamHealth.reset(); } catch (Throwable ignored) {}
+                noteWaiting("等待对端画面");
                 send(app, from, S_ACCEPT,
                         YuegKeyExchange.publicHex(app) + "|" + localIp(app));
                 // 观看端也开伴随语音（双向：观众也能说话）
@@ -253,14 +329,28 @@ public final class YecScreenShare {
                 openUi(app, "viewer", from);
             } else if (S_ACCEPT.equals(type)) {
                 if (!hosting || !from.equals(activePeer)) return;
+                noteBeat();
                 activePub = pub;
                 if (ip == null || ip.isEmpty()) ip = YecTransfer.hostFor(app, from);
                 if (ip != null && ip.contains(":")) ip = ip.substring(0, ip.lastIndexOf(':'));
                 activeIp = ip == null ? "" : ip;
+                // 已有采集会话则幂等忽略，重复 ACCEPT 绝不重建 VirtualDisplay
+                if (sessionReady) return;
+                if (activeIp.isEmpty()) {
+                    noteError("对端地址未解析，等待自动重连重发 START");
+                    return;
+                }
                 startSession(app, activeIp, pub);
             } else if (S_BEAT.equals(type)) {
                 if (!from.equals(activePeer)) return;
                 noteBeat();
+                // 心跳到达即证明对端在线，清除「等待」文案
+                if (!waitNote.isEmpty()) noteWaiting("");
+            } else if (S_PLI.equals(type)) {
+                // PartyScreen 式关键帧请求（限速由 YecCodecProfile 控制）
+                if (!from.equals(activePeer)) return;
+                try { com.yuegchat.app.screenshare.ScreenShareService.requestKeyFrame(); }
+                catch (Throwable ignored) {}
             } else if (S_QUALITY.equals(type)) {
                 if (!from.equals(activePeer)) return;
                 // 仅用于对端 UI 展示，不改本机采集档（空分支，绝不制造额外工作）
@@ -307,6 +397,7 @@ public final class YecScreenShare {
             try { com.yuegchat.app.screenshare.ScreenShareAudio.stop(); }
             catch (Throwable ignored) {}
             hosting = false; viewing = false; sessionReady = false;
+            waitNote = ""; lastPump = 0;
             activePeer = ""; activePub = ""; activeIp = "";
             hostData = null; hostResultCode = 0;
             noteService("已停止"); noteAudio("已停止");
@@ -483,7 +574,7 @@ public final class YecScreenShare {
     }
 
     public static boolean selfTest() {
-        return SIGNATURE.contains("2.0.12")
+        return SIGNATURE.contains("2.0.13")
                 && SCREEN_PORT != com.yuegchat.app.voip.VoipSignaling.AUDIO_PORT
                 && SCREEN_PORT != com.yuegchat.app.voip.VoipSignaling.VIDEO_PORT
                 && VOICE_PORT != SCREEN_PORT && FRAG_PAYLOAD > 0 && FRAG_PAYLOAD < 1400
@@ -497,6 +588,7 @@ public final class YecScreenShare {
                 && Q_WIDTH.length == 3 && Q_JPEG[Q_ULTRA] == 88
                 && frameRate() == Q_FPS[quality]
                 && S_QUALITY.equals("QUALITY") && S_BEAT.equals("BEAT")
+                && S_PLI.equals("PLI") && RELAY_MS == 4000L
                 && BEAT_MS == 4000L && REMOTE_TIMEOUT_MS == 12000L
                 && linkStats().contains("心跳")
                 && Q_NAME.length == 3;

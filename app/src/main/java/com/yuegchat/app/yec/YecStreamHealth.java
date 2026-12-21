@@ -67,8 +67,7 @@ public final class YecStreamHealth {
         long ref = Math.max(I.lastFrameAt, I.lastBeatAt);
         if (now - ref > YecScreenShare.REMOTE_TIMEOUT_MS) {
             I.state = ENDED;
-            I.note = "会话超时收敛（心跳/帧均静默）";
-            try { YecScreenShare.noteRemoteStopped(); } catch (Throwable ignored) {}
+            I.note = "会话静默收敛（等待自动重连，不等于对端结束）";
         } else if (now - ref > YecScreenShare.BEAT_MS * 2 && I.state == LIVE) {
             I.state = STALE;
             I.note = "链路静默，等待心跳或新帧";

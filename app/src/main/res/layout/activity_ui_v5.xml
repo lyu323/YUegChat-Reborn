@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2.0.13 全新 UI V5 模板页：从头重设计的整套 View 模板，可直接套用到任意页面。
+     沿用工程已依赖的 material:1.11.0 + Theme.MaterialComponents.DayNight.NoActionBar。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@color/v5_ink">
+
+    <com.google.android.material.appbar.MaterialToolbar
+        android:id="@+id/v5_toolbar"
+        android:layout_width="match_parent"
+        android:layout_height="?attr/actionBarSize"
+        android:background="@color/v5_surface"
+        app:title="YUegChat V5"
+        app:titleTextColor="@color/v5_text"
+        app:subtitle="从头重设计 · 深墨蓝 / 极光青绿 / 暖珊瑚"
+        app:subtitleTextColor="@color/v5_text_muted"/>
+
+    <ScrollView android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:fillViewport="true">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:padding="24dp">
+
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="全新设计系统"
+                android:textColor="@color/v5_text"
+                android:textSize="32sp" android:textStyle="bold"
+                android:letterSpacing="-0.025"/>
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="20dp 大圆角 · 1dp 极光描边 · 32sp 负字距标题 · 三层表面"
+                android:textColor="@color/v5_text_muted" android:textSize="12sp"
+                android:paddingTop="4dp" android:paddingBottom="20dp"/>
+
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                app:cardBackgroundColor="@color/v5_raised"
+                app:cardCornerRadius="20dp" app:cardElevation="0dp"
+                app:strokeColor="@color/v5_line" app:strokeWidth="1dp"
+                android:layout_marginBottom="12dp">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:orientation="vertical" android:padding="16dp">
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:text="屏幕共享链路" android:textColor="@color/v5_aurora"
+                        android:textSize="18sp" android:textStyle="bold"/>
+                    <TextView android:id="@+id/v5_share"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:text="画质档 / 悬浮窗 / 心跳 / 自动重连 / 健康卡"
+                        android:textColor="@color/v5_text_sub" android:textSize="15sp"
+                        android:paddingTop="8dp"/>
+                    <View android:layout_width="match_parent" android:layout_height="1dp"
+                        android:background="@color/v5_line" android:layout_marginTop="12dp"/>
+                    <TextView android:id="@+id/v5_health"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:text="收发合一 · 发0fps 收0fps · RTT0ms"
+                        android:textColor="@color/v5_text_muted" android:textSize="12sp"
+                        android:paddingTop="10dp"/>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                app:cardBackgroundColor="@color/v5_raised"
+                app:cardCornerRadius="20dp" app:cardElevation="0dp"
+                app:strokeColor="@color/v5_line" app:strokeWidth="1dp"
+                android:layout_marginBottom="12dp">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:orientation="vertical" android:padding="16dp">
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:text="消息 · 分段列表" android:textColor="@color/v5_coral"
+                        android:textSize="18sp" android:textStyle="bold"/>
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:text="林囚宇    在吗              刚刚  2"
+                        android:textColor="@color/v5_text" android:textSize="15sp"
+                        android:paddingTop="10dp"/>
+                    <View android:layout_width="match_parent" android:layout_height="1dp"
+                        android:background="@color/v5_line"/>
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:text="本地群聊    创建群或按群号加入"
+                        android:textColor="@color/v5_text" android:textSize="15sp"
+                        android:paddingTop="10dp"/>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/v5_btn_hub"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="功能中枢" android:textColor="@color/v5_ink"
+                android:textSize="15sp" android:textStyle="bold"
+                app:cornerRadius="12dp" app:backgroundTint="@color/v5_aurora"/>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/v5_btn_share"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="屏幕共享设置" android:textColor="@color/v5_text"
+                android:textSize="15sp" app:cornerRadius="12dp"
+                app:backgroundTint="@color/v5_raised"
+                app:strokeColor="@color/v5_line" app:strokeWidth="1dp"
+                android:layout_marginTop="8dp"/>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/v5_btn_check"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="架构自检" android:textColor="@color/v5_text"
+                android:textSize="15sp" app:cornerRadius="12dp"
+                app:backgroundTint="@color/v5_raised"
+                app:strokeColor="@color/v5_line" app:strokeWidth="1dp"
+                android:layout_marginTop="8dp"/>
+        </LinearLayout>
+    </ScrollView>
+
+    <com.google.android.material.bottomnavigation.BottomNavigationView
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:background="@color/v5_surface"
+        app:itemIconTint="@color/v5_aurora" app:itemTextColor="@color/v5_aurora"
+        app:menu="@menu/template_nav"/>
+</LinearLayout>

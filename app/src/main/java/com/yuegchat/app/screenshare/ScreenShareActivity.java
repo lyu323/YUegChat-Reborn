@@ -209,6 +209,8 @@ public final class ScreenShareActivity extends Activity {
                     finish();
                     return;
                 }
+                // 2.0.13：自动重连泵（LocalCast/Echoshare/DroidLink），不新建线程
+                try { YecScreenShare.pump(ScreenShareActivity.this); } catch (Throwable ignored) {}
                 applyDiag();
                 try { com.yuegchat.app.screenshare.YecScreenShareOverlay.ensure(
                         ScreenShareActivity.this, peer, mode); } catch (Throwable ignored) {}
@@ -218,15 +220,21 @@ public final class ScreenShareActivity extends Activity {
     }
 
     private void applyDiag() {
-        String d = YecScreenShare.diagnosis()
+        // 2.0.13：诊断串强制限长（YecStabilityGuard V3），杜绝长 TextView 布局风暴
+        String d = com.yuegchat.app.yec.YecStabilityGuard.limitText(
+                YecScreenShare.diagnosis()
                 + "\n" + com.yuegchat.app.screenshare.YecScreenShareOverlay.status()
                 + "\n" + ScreenShareAudio.status()
-                + "\n" + com.yuegchat.app.design.UiV3.brief();
+                + "\n" + com.yuegchat.app.design.UiV3.brief()
+                + "\n" + com.yuegchat.app.yec.YecShareMetrics.brief()
+                + "\n" + com.yuegchat.app.yec.YecShareRelay.status());
         if (!d.equals(lastDiag)) { lastDiag = d; if (diag != null) diag.setText(d); }
         if ("viewer".equals(mode)) {
             String st = "正在观看 " + peer + " 的屏幕 · 已收 "
                     + YecScreenShare.framesRecv() + " 帧 · 画面变化 "
-                    + YecScreenShare.changedFrames() + " 帧";
+                    + YecScreenShare.changedFrames() + " 帧"
+                    + (YecScreenShare.framesRecv() == 0
+                        ? " · 等待对端画面（不误判结束）" : "");
             if (!st.equals(lastStatus)) { lastStatus = st; if (status != null) status.setText(st); }
         }
     }
@@ -236,6 +244,7 @@ public final class ScreenShareActivity extends Activity {
             @Override public void run() {
                 if (isFinishing() || !"host".equals(mode)) return;
                 if (!YecScreenShare.hosting()) { UiKit.back(ScreenShareActivity.this); return; }
+                try { YecScreenShare.pump(ScreenShareActivity.this); } catch (Throwable ignored) {}
                 String st = "正在共享本机屏幕 · 已发送 " + YecScreenShare.framesSent()
                         + " 帧 / 画面变化 " + YecScreenShare.changedFrames() + " 帧 · 对端 "
                         + (YecScreenShare.peerIp().isEmpty() ? "等待接收" : YecScreenShare.peerIp());
@@ -262,14 +271,25 @@ public final class ScreenShareActivity extends Activity {
                     DatagramPacket pkt = new DatagramPacket(buf, buf.length);
                     long lastAt = System.currentTimeMillis();
                     while (running && YecScreenShare.viewing()) {
-                        // 2.0.12：心跳超时收敛（Echoshare 心跳 + DroidLink 4s 保活思路）
-                        if (YecScreenShare.remoteStopped()
-                                || System.currentTimeMillis() - lastAt
-                                        > YecScreenShare.REMOTE_TIMEOUT_MS) {
-                            YecScreenShare.noteRemoteStopped();
+                        // 2.0.13 图三误报根治：只有**明确 S_STOP** 才结束会话。
+                        // 「暂时收不到帧」是对端会话未就绪/UDP 丢包，由 pump 重发 ACCEPT 自动恢复，
+                        // 绝不能等同于「对方已结束共享」（旧版 12s 无帧即 noteRemoteStopped）。
+                        if (YecScreenShare.remoteStopped()) {
                             try { YecScreenShare.stop(ScreenShareActivity.this, false); }
                             catch (Throwable ignored) {}
                             break;
+                        }
+                        long quiet = System.currentTimeMillis() - lastAt;
+                        if (quiet > YecScreenShare.BEAT_MS * 2) {
+                            YecScreenShare.noteWaiting("链路静默 " + (quiet / 1000)
+                                    + "s · 自动重连中（重发接收确认）");
+                            com.yuegchat.app.yec.YecShareRelay.noteReconnect();
+                            com.yuegchat.app.yec.YecShareMetrics.onGap();
+                            try { if (com.yuegchat.app.yec.YecCodecProfile.requestPli())
+                                    YecScreenShare.send(ScreenShareActivity.this, peer,
+                                            YecScreenShare.S_PLI, ""); }
+                            catch (Throwable ignored) {}
+                            lastAt = System.currentTimeMillis() - YecScreenShare.BEAT_MS * 2;
                         }
                         try {
                             pkt.setData(buf);
@@ -278,6 +298,8 @@ public final class ScreenShareActivity extends Activity {
                             byte[] jpeg = YecScreenShare.onFragment(
                                     pkt.getData(), pkt.getLength(), key);
                             if (jpeg == null) continue;
+                            try { com.yuegchat.app.yec.YecShareMetrics.onRx(jpeg.length); }
+                            catch (Throwable ignored) {}
                             Bitmap bmp = decode(jpeg);
                             if (bmp == null) continue;
                             Bitmap drop = pendingBitmap;

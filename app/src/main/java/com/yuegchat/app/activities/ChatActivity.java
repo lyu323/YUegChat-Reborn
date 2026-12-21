@@ -84,7 +84,7 @@ public class ChatActivity extends BaseActivity {
     @Override // androidx.fragment.app.FragmentActivity, androidx.activity.ComponentActivity, androidx.core.app.ComponentActivity, android.app.Activity
     protected void onCreate(Bundle bundle) {
         // 2.0.10：全新 UI 架构全局接入（主题/语义色/字号，不改现有视图结构）
-        try { com.yuegchat.app.design.UiV3.applyGlobal(this); } catch (Throwable ignored) {}
+        try { com.yuegchat.app.design.UiV5.applyGlobal(this); } catch (Throwable ignored) {}
         super.onCreate(bundle);
         UiKit.applyImmersive(this);
         this.currentAccount = SessionManager.getInstance(this).getAccountId();

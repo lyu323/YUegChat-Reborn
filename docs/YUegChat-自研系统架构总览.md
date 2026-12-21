@@ -394,3 +394,34 @@ YU盾 报告 **39** 项、自检页 **135** 卡片、YEC 自检 **93** 项、审
 ### 版本演进补充
 **2.0.12**：图一异常根治、3~10s 闪退根治、远端结束自动收尾、悬浮窗授权后必现、
 全新 UI V4 权威色板与现成模板套用、心跳与健康卡状态机。
+
+---
+
+## 附：2.0.13 增补（黑屏根治 / 开源共享能力 / 全新 UI V5）
+
+### 组件数 35 → 38
+- **第 36 组件 `YecCodecProfile`**：LocalCast 预设 / MyCast 动态码率 /
+  PartyScreen PLI 限速与丢片自适应 / H.264 能力探测
+- **第 37 组件 `YecShareRelay`**：`_yecshare._tcp.` NsdManager mDNS 发现、
+  地址兜底、自动重连统计（LocalCast/MyCast/DroidLink/ScrcpyForAndroid）
+- **第 38 组件 `YecShareMetrics`**：ScreenLiveStream 收发合一 FPS/码率/RTT 健康卡
+
+### 屏幕共享链路（`yec-screenshare/2.0.13`）
+`onSignal` 完整 extra 解析（修复自报 IP 丢失）、`pump()` 4s 幂等重发泵、
+`noteCaptureStarted/Stopped` 真实采集就绪、`S_PLI` 关键帧请求、`noteWaiting`
+等待态；`remoteStopped` 仅由明确 S_STOP 置位。`YecH264Bridge` 提供 MediaCodec
+video/avc Surface 硬编桥（可选编码档，默认 JPEG）。
+
+### 全新 UI V5（第 8 层补充）
+`design/UiV5.java`：深墨蓝 `#0B1020` + 极光青绿 `#5EF2C8` + 暖珊瑚 `#FF8A65`，
+20dp 卡片 / 12dp 控件 / 32sp 负字距标题 / heroCard·segmented·pill 工厂；
+`UiV3.overlay()` 委托 `UiV5.palette()` 为唯一权威重贴入口。
+`UiV5Activity` + `activity_ui_v5.xml` + `colors_v5.xml` 模板页。
+
+### 数字口径
+YU盾 报告 **40** 项、自检页 **138** 卡片、YEC 自检 **95** 项、审计 **208 项**（36 组）、
+组件 **38**。YEC/YU盾 2.0.13，`yec-lifecycle/2.0.13`。
+
+### 版本演进补充
+**2.0.13**：黑屏与误报结束根治、用户点名开源屏幕共享项目能力全量落地、
+图五异常（硬编码组件数）根治、15~30s 闪退护栏 V3、从头重设计全新 UI V5。
