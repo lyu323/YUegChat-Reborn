@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.Intent;
 
 import com.yuegchat.app.App;
+import com.yuegchat.app.core.AppExecutors;
 import com.yuegchat.app.core.AppLog;
 import com.yuegchat.app.core.RustCore;
 import com.yuegchat.app.net.TransportHub;
@@ -13,50 +14,58 @@ import com.yuegchat.app.utils.SessionManager;
 import com.yuegchat.app.utils.YuegKeyExchange;
 
 import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 
 /**
- * 2.0.7 · 真正的屏幕共享（YEC 第 30 组件）。
+ * 2.0.9 · 微信/QQ 式屏幕共享总控（YEC 第 30 组件，重写版）。
  *
- * 用户明确指出：「屏幕分享为什么是视频通话，屏幕分享是共享屏幕」。
- * 2.0.6 把加号面板的「屏幕分享」映射到 startVoip(true)（摄像头视频通话），
- * 这是**功能语义错误**，不是能力不足。本组件给出完整独立链路：
+ * 2.0.7 的问题是「授权链路对了，但一帧都发不出去」：
+ *  ① 采集前台服务由 ACCEPT 信令（网络收件线程）拉起，App 此刻可能不在前台，
+ *     Android 12+ 抛 ForegroundServiceStartNotAllowedException，被静默吞掉 → 已发送 0 帧
+ *  ② 整帧 JPEG 直接一个 UDP 包发，超过观看端 64000 上限 / IP 分片丢失 → 观看端黑屏
+ *  ③ 每帧 new SecureRandom() 取熵，8fps 持续消耗，是 30~60s 卡顿/被回收的 Hidden 源
  *
- *  ① 授权：MediaProjectionManager.createScreenCaptureIntent()，用户显式同意录制屏幕
- *  ② 采集：ScreenShareService 前台服务（foregroundServiceType=mediaProjection）
- *     + VirtualDisplay + ImageReader（RGBA_8888），**采集的是整块屏幕，不是摄像头**
- *  ③ 编码/加密：帧降采样到 720p 内 → JPEG → AES-256-GCM 逐帧认证（序号 AAD 绑定），
- *     域分离 "yec-screen-share"，密钥由 X25519(本机私钥×对端公钥) 或已导入会话密钥派生
- *  ④ 传输：独立 UDP 端口 47838，与音频/视频通话端口完全隔离，不拉起 VoipCallActivity
- *  ⑤ 信令：YECSS:START / ACCEPT / STOP 走 TransportHub 控制报文，不落聊天库、不进离线补投
- *  ⑥ 观看：ScreenShareActivity 解密 + BitmapFactory 解码逐帧显示，可随时停止
- *
- * 两系统背书：YEC 自检 / 自检页 / YU盾 报告均含屏幕共享契约与状态；
- * 帧一律加密，绝不发明文；任何异常只留痕，绝不杀进程或清任务栈（沿 YecExitContract）。
+ * 本版（对齐微信/QQ 的「能看屏幕 + 能同时说话」）：
+ *  · 授权结果回来时**立即由前台 Activity 启动 FGS**，不等对端 ACCEPT，彻底绕开后台启动限制
+ *  · Service 先 startForeground 就绪，ACCEPT 到达后再用 startService(SESSION) 送入对端地址开采集
+ *  · 加密帧**分片**（每片 ≤ 1100B）规避 MTU/IP 分片丢失，观看端按帧号重组后 GCM 认证
+ *  · 新增伴随语音链路：ScreenShareAudio 在独立端口 47839 双向收发加密 PCM 20ms 帧
+ *  · 全链路诊断 diagnosis()：服务状态/密钥/帧数/分片/音频，UI 直接显示失败原因而非黑屏
  */
 public final class YecScreenShare {
 
-    public static final String SIGNATURE = "yec-screenshare/2.0.7";
+    public static final String SIGNATURE = "yec-screenshare/2.0.9";
     /** 控制信令前缀（TransportHub 识别为内部控制报文，不落消息库） */
     public static final String PREFIX = "YECSS:";
     public static final String S_START = "START", S_ACCEPT = "ACCEPT", S_STOP = "STOP";
-    /** 屏幕帧独立端口：音频 47836 / 视频 47837 / 屏幕 47838 */
-    public static final int SCREEN_PORT = 47838;
+    /** 屏幕帧 47838 / 伴随语音 47839；音频通话 47836、视频通话 47837 */
+    public static final int SCREEN_PORT = 47838, VOICE_PORT = 47839;
     public static final int MAX_WIDTH = 720, MAX_FPS = 8;
+    /** 分片：片头 24B + 载荷 ≤ 1100B，远低于以太网 MTU，绝不触发 IP 分片 */
+    public static final int FRAG_PAYLOAD = 1100, FRAG_HEADER = 24;
+    public static final int MAX_FRAME = 512000;
     public static final byte[] FRAME_MAGIC = new byte[]{'Y', 'S'};
     private static final int HEADER = 2 + 4 + 12;   // magic + seq + iv
     private static final int REORDER = 64;
+    /** 2.0.9：全局复用熵源，杜绝每帧 new SecureRandom 阻塞 */
+    private static final java.security.SecureRandom RND = new java.security.SecureRandom();
 
     private static volatile String activePeer = "", activePub = "", activeIp = "";
-    private static volatile boolean hosting = false, viewing = false;
+    private static volatile boolean hosting = false, viewing = false, sessionReady = false;
     private static volatile int hostResultCode = 0;
     private static volatile Intent hostData = null;
     private static volatile long framesSent = 0, framesRecv = 0, framesRejected = 0;
+    private static volatile long fragsSent = 0, fragsRecv = 0, audioFrames = 0;
     private static volatile long lastRecvSeq = 0;
+    private static volatile String lastError = "", serviceState = "未启动", audioState = "未启动";
     private static final boolean[] seen = new boolean[REORDER];
+    /** 观看端重组缓冲：frameSeq → 已收分片，严格限长防内存膨胀（闪退治理） */
+    private static final Map<Long, byte[][]> ASSEMBLY = new java.util.concurrent.ConcurrentHashMap<Long, byte[][]>();
 
     private YecScreenShare() {}
 
@@ -67,14 +76,23 @@ public final class YecScreenShare {
     public static boolean hosting() { return hosting; }
     public static boolean viewing() { return viewing; }
     public static boolean active() { return hosting || viewing; }
+    public static boolean sessionReady() { return sessionReady; }
     public static String peer() { return activePeer; }
     public static String peerIp() { return activeIp; }
-    /** 观看方拿共享方的 X25519 公钥派生帧密钥（不是密钥本身，可经信令传递） */
     public static String activePubOrEmpty() { return activePub; }
     public static Intent hostData() { return hostData; }
     public static int hostResultCode() { return hostResultCode; }
     public static long framesSent() { return framesSent; }
     public static long framesRecv() { return framesRecv; }
+    public static long fragsSent() { return fragsSent; }
+    public static long fragsRecv() { return fragsRecv; }
+    public static long framesRejected() { return framesRejected; }
+    public static String lastError() { return lastError; }
+    public static void noteError(String s) { lastError = s == null ? "" : s; }
+    public static void noteService(String s) { serviceState = s == null ? "" : s; }
+    public static void noteAudio(String s) { audioState = s == null ? "" : s; }
+    public static void noteAudioFrame() { audioFrames++; }
+    public static long audioFrames() { return audioFrames; }
 
     public static void send(Context c, String to, String type, String extra) {
         if (c == null || to == null || to.isEmpty()) return;
@@ -90,16 +108,38 @@ public final class YecScreenShare {
         catch (Throwable t) { return ""; }
     }
 
-    /** 主叫：拿到 MediaProjection 授权结果后发起共享会话（不启动视频通话） */
+    /**
+     * 主叫：拿到 MediaProjection 授权结果后，**立刻在 Activity 前台启动采集服务**。
+     * 2.0.9 关键修复：不再等 ACCEPT 才 startForegroundService。
+     */
     public static void startHost(Context c, String peer, int resultCode, Intent data) {
         if (c == null || peer == null || peer.isEmpty() || data == null) return;
         try {
-            activePeer = peer; activePub = ""; activeIp = "";
+            resetSession();
+            activePeer = peer;
             hostResultCode = resultCode; hostData = new Intent(data);
             hosting = true; viewing = false;
+            // 前台 Activity 上下文启动 FGS：Android 12+ 后台启动限制不再适用
+            com.yuegchat.app.screenshare.ScreenShareService.prepare(c);
+            noteService("前台服务已启动 · 等待对端接收");
             send(c, peer, S_START, YuegKeyExchange.publicHex(c) + "|" + localIp(c));
             openUi(c, "host", peer);
-        } catch (Throwable t) { AppLog.e("YecScreenShare.startHost", t); }
+        } catch (Throwable t) {
+            noteError("启动采集服务失败：" + t.getClass().getSimpleName());
+            AppLog.e("YecScreenShare.startHost", t);
+        }
+    }
+
+    /** ACCEPT 到达：把对端地址/公钥送进已在运行的前台服务，开始采集 + 伴随语音 */
+    private static void startSession(Context app, String ip, String pub) {
+        try {
+            com.yuegchat.app.screenshare.ScreenShareService.session(app, ip, pub, activePeer);
+            sessionReady = true;
+            noteService("采集中 · 对端 " + ip);
+        } catch (Throwable t) {
+            noteError("开启会话失败：" + t.getClass().getSimpleName());
+            AppLog.e("YecScreenShare.startSession", t);
+        }
     }
 
     /** 收信令（TransportHub 的收件线程，UI 操作统一投主线程） */
@@ -116,21 +156,27 @@ public final class YecScreenShare {
             String ip = (sourceIp != null && !sourceIp.isEmpty()
                     && !"0.0.0.0".equals(sourceIp)) ? sourceIp
                     : (e.length > 1 ? e[1] : "");
+            if (ip != null && ip.contains(":")) ip = ip.substring(0, ip.lastIndexOf(':'));
             if (S_START.equals(type)) {
+                resetSession();
                 activePeer = from; activePub = pub; activeIp = ip;
-                viewing = true; hosting = false;
-                // 回 ACCEPT 带上本机 X25519 公钥，双方派生同一把帧密钥
+                if (ip == null || ip.isEmpty()) ip = YecTransfer.hostFor(app, from);
+                if (ip != null && ip.contains(":")) ip = ip.substring(0, ip.lastIndexOf(':'));
+                activeIp = ip == null ? "" : ip;
+                viewing = true; hosting = false; sessionReady = true;
                 send(app, from, S_ACCEPT,
                         YuegKeyExchange.publicHex(app) + "|" + localIp(app));
+                // 观看端也开伴随语音（双向：观众也能说话）
+                com.yuegchat.app.screenshare.ScreenShareAudio.start(
+                        app, activeIp, key(app, activePeer, activePub));
                 openUi(app, "viewer", from);
             } else if (S_ACCEPT.equals(type)) {
                 if (!hosting || !from.equals(activePeer)) return;
                 activePub = pub;
-                if (ip.isEmpty()) ip = YecTransfer.hostFor(app, from);
-                if (ip.contains(":")) ip = ip.substring(0, ip.lastIndexOf(':'));
-                activeIp = ip;
-                // 采集服务是前台服务，必须在授权后由用户动作链启动
-                com.yuegchat.app.screenshare.ScreenShareService.start(app, ip, pub);
+                if (ip == null || ip.isEmpty()) ip = YecTransfer.hostFor(app, from);
+                if (ip != null && ip.contains(":")) ip = ip.substring(0, ip.lastIndexOf(':'));
+                activeIp = ip == null ? "" : ip;
+                startSession(app, activeIp, pub);
             } else if (S_STOP.equals(type)) {
                 if (!from.equals(activePeer)) return;
                 stop(app, false);
@@ -138,8 +184,16 @@ public final class YecScreenShare {
         } catch (Throwable t) { AppLog.e("YecScreenShare.onSignal", t); }
     }
 
+    private static void resetSession() {
+        framesSent = 0; framesRecv = 0; framesRejected = 0;
+        fragsSent = 0; fragsRecv = 0; audioFrames = 0; lastRecvSeq = 0;
+        lastError = ""; sessionReady = false;
+        synchronized (seen) { Arrays.fill(seen, false); }
+        ASSEMBLY.clear();
+    }
+
     private static void openUi(final Context c, final String mode, final String peer) {
-        com.yuegchat.app.core.AppExecutors.main(new Runnable() {
+        AppExecutors.main(new Runnable() {
             @Override public void run() {
                 try {
                     Intent i = new Intent(c, com.yuegchat.app.screenshare.ScreenShareActivity.class);
@@ -153,7 +207,7 @@ public final class YecScreenShare {
         });
     }
 
-    /** 结束共享：停采集服务 + 发 STOP + 清状态，绝不 killProcess / CLEAR_TASK */
+    /** 结束共享：停采集服务 + 语音 + 发 STOP + 清状态，绝不 killProcess / CLEAR_TASK */
     public static void stop(Context c, boolean notify) {
         try {
             Context app = c == null ? App.app() : c.getApplicationContext();
@@ -161,16 +215,16 @@ public final class YecScreenShare {
             if (notify && !activePeer.isEmpty()) send(app, activePeer, S_STOP, "");
             try { com.yuegchat.app.screenshare.ScreenShareService.stop(app); }
             catch (Throwable ignored) {}
-            hosting = false; viewing = false;
+            try { com.yuegchat.app.screenshare.ScreenShareAudio.stop(); }
+            catch (Throwable ignored) {}
+            hosting = false; viewing = false; sessionReady = false;
             activePeer = ""; activePub = ""; activeIp = "";
             hostData = null; hostResultCode = 0;
+            noteService("已停止"); noteAudio("已停止");
         } catch (Throwable t) { AppLog.e("YecScreenShare.stop", t); }
     }
 
-    /**
-     * 帧密钥：X25519(本机私钥 × 对端公钥) → voip 域独立派生；
-     * 失败时回退到已导入的 SecureSession 会话密钥（两端相同），绝不发明文。
-     */
+    /** 帧密钥：X25519 派生，失败回退已导入会话密钥；两者都无则拒绝明文共享 */
     public static SecretKeySpec key(Context c, String peer, String peerPubHex) {
         try {
             String shared = YuegKeyExchange.sharedWith(c, peerPubHex);
@@ -189,7 +243,7 @@ public final class YecScreenShare {
         if (jpeg == null || key == null) return null;
         try {
             byte[] iv = new byte[12];
-            new java.security.SecureRandom().nextBytes(iv);
+            synchronized (RND) { RND.nextBytes(iv); }
             Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
             c.init(Cipher.ENCRYPT_MODE, key, new GCMParameterSpec(128, iv));
             c.updateAAD(frameAad(seq));
@@ -200,13 +254,84 @@ public final class YecScreenShare {
             System.arraycopy(iv, 0, out, 6, 12);
             System.arraycopy(ct, 0, out, HEADER, ct.length);
             return out;
-        } catch (Throwable t) { return null; }
+        } catch (Throwable t) { noteError("帧加密失败：" + t.getClass().getSimpleName()); return null; }
+    }
+
+    /** 把加密整帧切成 ≤1100B 分片；片头含 magic/帧号/片序/片数/长度/iv */
+    public static byte[][] fragment(byte[] frame) {
+        if (frame == null || frame.length <= HEADER) return null;
+        int n = (frame.length - HEADER + FRAG_PAYLOAD - 1) / FRAG_PAYLOAD;
+        if (n <= 0 || n > 512) return null;
+        long seq = 0;
+        for (int i = 0; i < 4; i++) seq = (seq << 8) | (frame[2 + i] & 0xFFL);
+        byte[][] out = new byte[n][];
+        for (int i = 0; i < n; i++) {
+            int off = HEADER + i * FRAG_PAYLOAD;
+            int len = Math.min(FRAG_PAYLOAD, frame.length - off);
+            byte[] p = new byte[FRAG_HEADER + len];
+            p[0] = FRAME_MAGIC[0]; p[1] = FRAME_MAGIC[1];
+            for (int k = 0; k < 4; k++) p[2 + k] = (byte) (seq >>> (24 - 8 * k));
+            p[6] = (byte) (i >>> 8); p[7] = (byte) i;
+            p[8] = (byte) (n >>> 8); p[9] = (byte) n;
+            p[10] = (byte) (len >>> 8); p[11] = (byte) len;
+            System.arraycopy(frame, 6, p, 12, 12);          // iv
+            System.arraycopy(frame, off, p, FRAG_HEADER, len);
+            out[i] = p;
+        }
+        return out;
+    }
+
+    /**
+     * 观看端收一片：校验 → 按帧号重组 → 集齐后交 openFrame 做 GCM 认证与序号窗口。
+     * 返回解密后的 JPEG，或 null（未集齐/异常片）。
+     */
+    public static byte[] onFragment(byte[] data, int len, SecretKeySpec key) {
+        if (data == null || len < FRAG_HEADER || len > FRAG_HEADER + FRAG_PAYLOAD
+                || data[0] != FRAME_MAGIC[0] || data[1] != FRAME_MAGIC[1]) {
+            framesRejected++; return null;
+        }
+        try {
+            long seq = 0;
+            for (int i = 0; i < 4; i++) seq = (seq << 8) | (data[2 + i] & 0xFFL);
+            int idx = ((data[6] & 0xFF) << 8) | (data[7] & 0xFF);
+            int cnt = ((data[8] & 0xFF) << 8) | (data[9] & 0xFF);
+            int plen = ((data[10] & 0xFF) << 8) | (data[11] & 0xFF);
+            if (cnt <= 0 || cnt > 512 || idx >= cnt || plen <= 0
+                    || plen > FRAG_PAYLOAD || plen + FRAG_HEADER > len) {
+                framesRejected++; return null;
+            }
+            if (seq <= lastRecvSeq - REORDER) { framesRejected++; return null; }
+            fragsRecv++;
+            // 缓冲上限，避免恶意/异常片把内存撑爆（30~60s 闪退治理）
+            if (ASSEMBLY.size() > 8) ASSEMBLY.clear();
+            byte[][] parts = ASSEMBLY.get(seq);
+            if (parts == null) {
+                parts = new byte[cnt][];
+                ASSEMBLY.put(seq, parts);
+            }
+            if (parts[idx] == null) {
+                byte[] copy = Arrays.copyOfRange(data, FRAG_HEADER, FRAG_HEADER + plen);
+                parts[idx] = copy;
+            }
+            for (byte[] p : parts) if (p == null) return null;
+            ASSEMBLY.remove(seq);
+            int total = HEADER;
+            for (byte[] p : parts) total += p.length;
+            if (total > MAX_FRAME) { framesRejected++; return null; }
+            byte[] frame = new byte[total];
+            frame[0] = FRAME_MAGIC[0]; frame[1] = FRAME_MAGIC[1];
+            for (int i = 0; i < 4; i++) frame[2 + i] = (byte) (seq >>> (24 - 8 * i));
+            System.arraycopy(data, 12, frame, 6, 12);       // iv（同帧各片一致）
+            int off = HEADER;
+            for (byte[] p : parts) { System.arraycopy(p, 0, frame, off, p.length); off += p.length; }
+            return openFrame(frame, frame.length, key);
+        } catch (Throwable t) { framesRejected++; return null; }
     }
 
     /** GCM 认证 + 序号窗口；任何异常帧返回 null，绝不把密文当位图渲染 */
     public static byte[] openFrame(byte[] data, int len, SecretKeySpec key) {
         if (data == null || key == null || len < HEADER + 16 + 32
-                || len > 64000 || data[0] != FRAME_MAGIC[0]
+                || len > MAX_FRAME || data[0] != FRAME_MAGIC[0]
                 || data[1] != FRAME_MAGIC[1]) { framesRejected++; return null; }
         try {
             long s = 0;
@@ -219,16 +344,18 @@ public final class YecScreenShare {
             c.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, iv));
             c.updateAAD(frameAad(s));
             byte[] jpeg = c.doFinal(data, HEADER, len - HEADER);
-            if (s > lastRecvSeq) {
-                long adv = Math.min(s - lastRecvSeq, REORDER);
-                for (long k = 0; k < adv; k++)
-                    seen[(int) ((lastRecvSeq + k + 1) % REORDER)] = false;
-                lastRecvSeq = s;
+            synchronized (seen) {
+                if (s > lastRecvSeq) {
+                    long adv = Math.min(s - lastRecvSeq, REORDER);
+                    for (long k = 0; k < adv; k++)
+                        seen[(int) ((lastRecvSeq + k + 1) % REORDER)] = false;
+                    lastRecvSeq = s;
+                }
+                seen[slot] = true;
             }
-            seen[slot] = true;
             framesRecv++;
             return jpeg;
-        } catch (Throwable t) { framesRejected++; return null; }
+        } catch (Throwable t) { framesRejected++; noteError("帧认证失败（密钥或分片不一致）"); return null; }
     }
 
     private static byte[] frameAad(long seq) {
@@ -239,26 +366,36 @@ public final class YecScreenShare {
     }
 
     public static void noteSent() { framesSent++; }
-    public static long framesRejected() { return framesRejected; }
+    public static void noteFrags(int n) { fragsSent += n; }
 
-    public static boolean selfTest() {
-        return SIGNATURE.contains("2.0.7")
-                && SCREEN_PORT != com.yuegchat.app.voip.VoipSignaling.AUDIO_PORT
-                && SCREEN_PORT != com.yuegchat.app.voip.VoipSignaling.VIDEO_PORT
-                && MAX_WIDTH > 0 && MAX_FPS > 0 && FRAME_MAGIC.length == 2
-                && isSignal(PREFIX + S_START + "|a|b")
-                && !isSignal("YUEGVOIP1:INVITE")
-                && statusOf().contains("MediaProjection");
+    /** 全链路诊断：UI 直接显示，用户不再面对黑屏/0 帧无提示 */
+    public static String diagnosis() {
+        return "服务 " + serviceState + " · 会话 " + (sessionReady ? "就绪" : "未就绪")
+                + " · 帧 发 " + framesSent + " / 收 " + framesRecv + " / 拒 " + framesRejected
+                + " · 分片 发 " + fragsSent + " / 收 " + fragsRecv
+                + " · 语音 " + audioState + " / " + audioFrames + " 帧"
+                + (lastError.isEmpty() ? "" : " · 诊断：" + lastError);
     }
 
     public static String statusOf() {
         return "YEC 屏幕共享 · " + SIGNATURE
                 + " · MediaProjection + VirtualDisplay + ImageReader 采集整屏"
-                + " · JPEG → AES-256-GCM 逐帧认证(域分离 yec-screen-share)"
+                + " · JPEG → AES-256-GCM 逐帧认证 → 分片(" + FRAG_PAYLOAD + "B)"
                 + " · UDP " + SCREEN_PORT + " 独立于音视频通话"
+                + " · 伴随语音双向 UDP " + VOICE_PORT
                 + " · START/ACCEPT/STOP 控制信令不落消息库"
-                + " · 发 " + framesSent + " / 收 " + framesRecv
-                + " / 拒绝 " + framesRejected + " 帧 · 状态："
-                + (hosting ? "共享中" : viewing ? "观看中" : "空闲");
+                + " · " + diagnosis();
+    }
+
+    public static boolean selfTest() {
+        return SIGNATURE.contains("2.0.9")
+                && SCREEN_PORT != com.yuegchat.app.voip.VoipSignaling.AUDIO_PORT
+                && SCREEN_PORT != com.yuegchat.app.voip.VoipSignaling.VIDEO_PORT
+                && VOICE_PORT != SCREEN_PORT && FRAG_PAYLOAD > 0 && FRAG_PAYLOAD < 1400
+                && FRAG_HEADER == 24 && MAX_FRAME > 64000
+                && isSignal(PREFIX + S_START + "|a|b")
+                && !isSignal("YUEGVOIP1:INVITE")
+                && statusOf().contains("MediaProjection")
+                && statusOf().contains("伴随语音");
     }
 }

@@ -32,13 +32,17 @@ public class SelfCheckActivity extends BaseActivity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        UiKit.Screen s = UiKit.screen(SelfCheckActivity.this, "架构自检", "运行时逐项校验底座、协议、身份、二维码链路与组件");
+        // 2.0.9：自检页全量接入新 UI 架构（DesignTokens → DesignSystem → 两系统语义色）
+        com.yuegchat.app.design.DesignSystem.Screen s =
+                com.yuegchat.app.design.DesignSystem.screen(SelfCheckActivity.this,
+                        "架构自检", "运行时逐项校验底座、协议、身份、二维码链路与组件");
+        s.statusLine.setText(com.yuegchat.app.design.DesignSystem.status());
         box = s.box;
         box.addView(UiKit.section(SelfCheckActivity.this, "检查结果"));
         run();
         box.addView(UiKit.primaryButton(SelfCheckActivity.this, "复制自检报告", new View.OnClickListener() {
             @Override public void onClick(View v) {
-                StringBuilder sb = new StringBuilder("YUegChat 架构自检 · 2.0.8\n\n");
+                StringBuilder sb = new StringBuilder("YUegChat 架构自检 · 2.0.9\n\n");
                 for (String l : lines) sb.append(l).append('\n');
                 UiKit.copy(SelfCheckActivity.this, "自检报告", sb.toString());
             }
@@ -951,6 +955,31 @@ public class SelfCheckActivity extends BaseActivity {
                     "YEC 加密内核 + YU盾 环境防护 + Rust 原生核心 · "
                     + com.yuegchat.app.yec.YecRuntime.get().installDetail()
                     + " · 第 27 组件 VoipCallKey 通话密钥协商 · YU盾 报告含密钥与音频链路联动");
+        }});
+        safe("yec-209-screenshare", new Runnable() { @Override public void run() {
+            check("2.0.9 微信式屏幕共享（能看屏幕 + 能说话）",
+                    com.yuegchat.app.yec.YecScreenShare.selfTest()
+                    && com.yuegchat.app.screenshare.ScreenShareAudio.selfTest(),
+                    com.yuegchat.app.yec.YecScreenShare.statusOf()
+                    + " · " + com.yuegchat.app.screenshare.ScreenShareAudio.status()
+                    + " · 前台 Activity 启动 FGS 绕开后台启动限制 · 分片规避 MTU 丢失");
+        }});
+        safe("yec-209-ui", new Runnable() { @Override public void run() {
+            check("2.0.9 全新 UI 架构与设计系统（两系统联动）",
+                    com.yuegchat.app.design.DesignSystem.selfTest()
+                    && com.yuegchat.app.design.DesignTokens.selfTest()
+                    && com.yuegchat.app.yec.YecUiContract.selfTest()
+                    && com.yuegchat.app.yushield.YuShield.selfTest(),
+                    com.yuegchat.app.design.DesignSystem.status()
+                    + " · " + com.yuegchat.app.yec.YecUiContract.status());
+        }});
+        safe("yec-209-flash", new Runnable() { @Override public void run() {
+            check("2.0.9 低分配轮询与 30~60s 退出根治",
+                    com.yuegchat.app.yec.YecLifecycleContract.selfTest()
+                    && com.yuegchat.app.yec.YecStartupScheduler.get().serialAlive()
+                    && com.yuegchat.app.core.YecExitContract.selfTest(),
+                    "聊天页 5s 可见性门控 + 滚动摘要签名(零全量字符串) · 采集侧复用缓冲/熵源"
+                    + " · " + com.yuegchat.app.yec.YecLifecycleContract.statusOf());
         }});
         safe("yec-208-phase", new Runnable() { @Override public void run() {
             check("2.0.8 首启分期串行调度（30~60s 退出根治）",

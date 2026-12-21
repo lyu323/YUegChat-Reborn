@@ -30,7 +30,7 @@ import java.util.List;
  */
 public final class YuShield {
 
-    public static final String VERSION = "YUS/2.0.8";
+    public static final String VERSION = "YUS/2.0.9";
 
     private static final YuShield I = new YuShield();
     public static YuShield get() { return I; }
@@ -176,6 +176,21 @@ public final class YuShield {
                         + com.yuegchat.app.yec.YecRootProbe.comboThreshold(),
                         YuShieldPolicy.W_BACKEND,
                         com.yuegchat.app.yec.YecRootProbe.result().rooted));
+            } catch (Throwable ignored) {}
+            try {
+                // 2.0.9：全新 UI 架构 / 设计系统与两系统联动
+                out.add(new YuShieldReport.Item("YEC UI 架构与设计系统联动",
+                        com.yuegchat.app.design.DesignSystem.status()
+                        + "\n" + com.yuegchat.app.yec.YecUiContract.status()
+                        + "\n设计契约自检 " + com.yuegchat.app.design.DesignSystem.selfTest(),
+                        YuShieldPolicy.W_BACKEND, false));
+            } catch (Throwable ignored) {}
+            try {
+                // 2.0.9：屏幕共享分片与伴随语音链路状态
+                out.add(new YuShieldReport.Item("YEC 屏幕共享与伴随语音",
+                        com.yuegchat.app.yec.YecScreenShare.statusOf()
+                        + "\n" + com.yuegchat.app.screenshare.ScreenShareAudio.status(),
+                        YuShieldPolicy.W_BACKEND, false));
             } catch (Throwable ignored) {}
             try {
                 // 2.0.8：首启分期串行调度状态（30~60s 退出窗口的可观测证据）

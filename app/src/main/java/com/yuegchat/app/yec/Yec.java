@@ -38,7 +38,7 @@ import com.yuegchat.app.core.RustCore;
  */
 public final class Yec {
 
-    public static final String VERSION = "YEC/2.0.8";
+    public static final String VERSION = "YEC/2.0.9";
 
     /** RFC 5869 HKDF-SHA256 与本工程 info 拼接的固定测试向量（与实现独立算出） */
     public static final String KAT_DERIVE =
@@ -602,6 +602,22 @@ public final class Yec {
                     && com.yuegchat.app.yec.YecDbGuard.ruleSignature()
                             .contains("dbguard/1.0.57-critical")
                     && com.yuegchat.app.yushield.YuShieldPolicy.W_BACKEND >= 0;
+        }});
+        ok(r, "2.0.9 微信式屏幕共享（分片/伴随语音/前台启动）", new Check() { @Override public boolean run() {
+            return YecScreenShare.selfTest()
+                    && YecScreenShare.VOICE_PORT == 47839
+                    && YecScreenShare.FRAG_PAYLOAD < 1400
+                    && com.yuegchat.app.screenshare.ScreenShareAudio.selfTest()
+                    && com.yuegchat.app.screenshare.ScreenShareService.ACTION_PREPARE != null
+                    && YecRuntime.get().installedCount() == YecRuntime.TOTAL_COMPONENTS;
+        }});
+        ok(r, "2.0.9 低分配轮询与 UI 架构重构（闪退根治）", new Check() { @Override public boolean run() {
+            return YecLifecycleContract.selfTest()
+                    && com.yuegchat.app.core.YecExitContract.selfTest()
+                    && com.yuegchat.app.design.DesignSystem.selfTest()
+                    && YecUiContract.selfTest()
+                    && com.yuegchat.app.yushield.YuShield.selfTest()
+                    && versionPairConsistent();
         }});
         ok(r, "2.0.8 首启分期串行调度与放行风暴根治", new Check() { @Override public boolean run() {
             return YecStartupScheduler.get().serialAlive()

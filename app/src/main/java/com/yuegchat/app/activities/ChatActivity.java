@@ -124,13 +124,9 @@ public class ChatActivity extends BaseActivity {
         String draft = chat.draft(friendId);
         if (draft != null && !draft.isEmpty() && this.input != null) this.input.setText(draft);
         loadMessages();
-        this.refreshHandler.postDelayed(new Runnable() { // from class: com.yuegchat.app.activities.ChatActivity.1
-            @Override // java.lang.Runnable
-            public void run() {
-                ChatActivity.this.loadMessages();
-                ChatActivity.this.refreshHandler.postDelayed(this, 3000L);
-            }
-        }, 3000L);
+        // 2.0.9：轮询改 5s 且由 onResume/onPause 门控（页面不可见时零轮询）；
+        // 配合 prepareMessages 的滚动摘要签名，消除每轮全量字符串分配 → 30~60s GC/LMK 根治
+        startPolling();
     }
 
     private void buildHeader(LinearLayout linearLayout) {
@@ -538,6 +534,15 @@ public class ChatActivity extends BaseActivity {
         userByAccount.close();
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        startPolling();
+    }
+    @Override protected void onPause() {
+        stopPolling();
+        super.onPause();
+    }
+
     @Override // androidx.appcompat.app.AppCompatActivity, androidx.fragment.app.FragmentActivity, android.app.Activity
     protected void onDestroy() {
         try { if (chat != null && input != null && friendId != null)
@@ -546,11 +551,32 @@ public class ChatActivity extends BaseActivity {
         try { if (tts != null) { tts.stop(); tts.shutdown(); tts = null; } }
         catch (Throwable ignored) {}
         super.onDestroy();
+        stopPolling();
         this.refreshHandler.removeCallbacksAndMessages(null);
     }
 
     /** 2.0.7：IO 线程准备数据 → 主线程只绘制。防止 3 秒轮询累积主线程 IO/解密导致 ANR 退出 */
     private volatile boolean loadingMessages = false;
+    /** 2.0.9：页面可见才轮询，间隔 5s（原 3s 且后台不停） */
+    private static final long POLL_MS = 5000L;
+    private volatile boolean polling = false;
+    private final Runnable pollTask = new Runnable() {
+        @Override public void run() {
+            if (!polling) return;
+            loadMessages();
+            refreshHandler.postDelayed(this, POLL_MS);
+        }
+    };
+    private void startPolling() {
+        if (polling) return;
+        polling = true;
+        refreshHandler.removeCallbacks(pollTask);
+        refreshHandler.postDelayed(pollTask, POLL_MS);
+    }
+    private void stopPolling() {
+        polling = false;
+        try { refreshHandler.removeCallbacks(pollTask); } catch (Throwable ignored) {}
+    }
 
     private static final class Prepared {
         java.util.List<Row> rows; String signature;
@@ -587,11 +613,19 @@ public class ChatActivity extends BaseActivity {
         });
     }
 
+    /** 2.0.9：滚动摘要指纹（FNV-ish），不拼接全量消息字符串，零大对象分配 */
+    private static long mix(long h, long v) { return (h ^ v) * 0x100000001B3L; }
+    private static long mixStr(long h, String t) {
+        if (t == null) return mix(h, 0L);
+        for (int i = 0; i < t.length(); i++) h = mix(h, t.charAt(i));
+        return mix(h, 0xFFL);
+    }
+
     /** 只读库 + 解密 + 内容指纹，全部在 IO 线程；绝不在主线程碰 Cursor/密码学设备 */
     private Prepared prepareMessages() {
         Cursor messages = null;
         java.util.ArrayList<Row> rows = new java.util.ArrayList<Row>();
-        StringBuilder sig = new StringBuilder();
+        long sig = 0x9E3779B97F4A7C15L;
         String lastDate = "";
         SimpleDateFormat fmt = new SimpleDateFormat("MM月dd日", Locale.getDefault());
         try {
@@ -611,22 +645,25 @@ public class ChatActivity extends BaseActivity {
                         : com.yuegchat.app.utils.MessageCodec.decodeForChat(stored, friendId);
                 if (!searchKey.isEmpty() && !text.contains(searchKey)) continue;
                 rows.add(new Row(mine, text, ts, rowId, recalled, dateChanged ? date : ""));
-                sig.append(mine ? 'M' : 'P').append('|').append(text).append('|').append(ts)
-                   .append('|').append(rowId).append('|').append(recalled ? 1 : 0).append('|');
+                sig = mix(sig, mine ? 1L : 2L);
+                sig = mixStr(sig, text);
+                sig = mix(sig, ts); sig = mix(sig, rowId);
+                sig = mix(sig, recalled ? 1L : 0L);
                 if (rowId >= 0) {
-                    try { sig.append(chat.stateText(rowId)).append(chat.reactions(rowId)); }
+                    try { sig = mixStr(sig, chat.stateText(rowId));
+                          sig = mixStr(sig, chat.reactions(rowId)); }
                     catch (Throwable ignored) {}
-                    if (multiSelect) sig.append(selected.containsKey(rowId) ? 'S' : 'N');
+                    if (multiSelect) sig = mix(sig, selected.containsKey(rowId) ? 1L : 0L);
                 }
                 if (text.startsWith(com.yuegchat.app.yec.YecMedia.PREFIX)) {
                     com.yuegchat.app.yec.YecMedia.Info mi =
                             com.yuegchat.app.yec.YecMedia.decode(text);
-                    if (mi == null) sig.append('X');
-                    else if (mi.local) sig.append('L');
-                    else sig.append(com.yuegchat.app.net.YecTransfer.isPulling(mi.sha) ? 'P' : 'R');
+                    if (mi == null) sig = mix(sig, 3L);
+                    else if (mi.local) sig = mix(sig, 4L);
+                    else sig = mix(sig,
+                            com.yuegchat.app.net.YecTransfer.isPulling(mi.sha) ? 5L : 6L);
                 }
-                if (text.startsWith(com.yuegchat.app.yec.YecChatCard.PREFIX)) sig.append('C');
-                sig.append('\n');
+                if (text.startsWith(com.yuegchat.app.yec.YecChatCard.PREFIX)) sig = mix(sig, 7L);
             }
         } catch (Throwable t) {
             com.yuegchat.app.core.AppLog.e("ChatActivity.prepareMessages", t);
@@ -634,8 +671,8 @@ public class ChatActivity extends BaseActivity {
         } finally {
             if (messages != null) try { messages.close(); } catch (Throwable ignored) {}
         }
-        return new Prepared(rows, (multiSelect ? "MULTI" : "NORM") + sig.toString()
-                + (multiSelect ? "|" + selected.size() : ""));
+        if (multiSelect) sig = mix(sig, selected.size());
+        return new Prepared(rows, (multiSelect ? "MULTI" : "NORM") + Long.toHexString(sig));
     }
 
     /** 主线程：只在内容指纹变化时重建消息树，不打断输入法连接 */

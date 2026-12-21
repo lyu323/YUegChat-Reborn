@@ -69,11 +69,32 @@ public final class YecUiContract {
         return actions;
     }
 
+    /** 2.0.9：UI 架构版本号（页面只允许通过设计令牌取色，不再写裸色值） */
+    public static String designVersion() {
+        try { return com.yuegchat.app.design.DesignTokens.SIGNATURE; }
+        catch (Throwable t) { return ""; }
+    }
+
+    /** 2.0.9：动作色 → 语义设计令牌，两个系统在 UI 层的统一映射入口 */
+    public static int semantic(String action) {
+        try {
+            com.yuegchat.app.design.DesignTokens.syncFromSystems();
+            int c = colorOf(action);
+            if (c == FAIL) return com.yuegchat.app.design.DesignTokens.DANGER;
+            if (c == OK || c == VOICE) return com.yuegchat.app.design.DesignTokens.SUCCESS;
+            if (c == MORE || c == NOTICE) return com.yuegchat.app.design.DesignTokens.WARNING;
+            if (c == VIDEO || c == CLOUD) return com.yuegchat.app.design.DesignTokens.INFO;
+            return com.yuegchat.app.design.DesignTokens.ACCENT;
+        } catch (Throwable t) { return colorOf(action); }
+    }
+
     public static String status() {
         return "YEC UI 契约 · 动作色 12 类 · 异常红与 YU盾 同源 · 累计分发 "
                 + actions + " 次 / 最近 " + lastAction
                 + " · " + Yec.VERSION + " / "
-                + com.yuegchat.app.yushield.YuShield.VERSION;
+                + com.yuegchat.app.yushield.YuShield.VERSION
+                + " · 设计系统 " + designVersion()
+                + " / " + com.yuegchat.app.design.DesignSystem.SIGNATURE;
     }
 
     /** 自检用纯契约，不碰 UI 与持久化 */
@@ -85,6 +106,10 @@ public final class YecUiContract {
                 && colorOf("share") == VIDEO && colorOf("location") == MEDIA
                 && colorOf("forward") == CLOUD && colorOf("card") == MEDIA
                 && (tintOf("voice") & 0x00FFFFFF) == (VOICE & 0x00FFFFFF)
-                && status().contains("动作色 12 类");
+                && status().contains("动作色 12 类")
+                && designVersion().contains("2.0.9")
+                && semantic("voice") == com.yuegchat.app.design.DesignTokens.SUCCESS
+                && semantic("video") == com.yuegchat.app.design.DesignTokens.INFO
+                && com.yuegchat.app.design.DesignSystem.SIGNATURE.contains("2.0.9");
     }
 }
