@@ -41,7 +41,7 @@ public final class YecH264Codec {
     public static final int HEADER = 2 + 4 + 2 + 2 + 12;   // magic+fid+idx+cnt+iv
     public static final int FRAG_PAYLOAD = 1200;
     public static final int MAX_FRAGS = 48;
-    private static final int TIMEOUT_US = 10000L;
+    private static final long TIMEOUT_US = 10000L;
     private static final java.security.SecureRandom RND = new java.security.SecureRandom();
 
     private static volatile Boolean cachedAvailable = null;
