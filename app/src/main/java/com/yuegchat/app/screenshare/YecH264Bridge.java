@@ -2,6 +2,7 @@ package com.yuegchat.app.screenshare;
 
 import android.media.MediaCodec;
 import android.media.MediaCodecInfo;
+import android.media.MediaCodecList;
 import android.media.MediaFormat;
 import android.os.Build;
 import android.view.Surface;
@@ -149,7 +150,7 @@ public final class YecH264Bridge {
                 && new YecH264Bridge().status().contains("LocalCast")
                 && YecScreenShare.FRAG_PAYLOAD > 0
                 // 不比较 init 前后的探测结果：自检页可能早于延后队列完成打开
-                && status().contains("video/avc");
+                && new YecH264Bridge().status().contains("video/avc");
     }
 
     /** 兼容 API 18 的 MediaCodecList 封装 */

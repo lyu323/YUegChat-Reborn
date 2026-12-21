@@ -157,7 +157,6 @@ public final class YecScreenShare {
     public static void noteCaptureStarted() { sessionReady = true; noteService("采集中 · 对端 " + activeIp); noteWaiting(""); }
     public static void noteCaptureStopped() { sessionReady = false; }
     public static long lastBeatAt() { return lastBeatAt; }
-    public static long lastFrameAt() { return lastFrameAt; }
 
     /**
      * 2.0.13 信令重发泵（借鉴 LocalCast 自动重连 / Echoshare 心跳自动恢复 /

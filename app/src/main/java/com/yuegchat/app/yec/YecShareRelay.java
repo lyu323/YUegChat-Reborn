@@ -33,8 +33,8 @@ public final class YecShareRelay {
 
     private volatile String state = "未启动", lastFound = "";
     private volatile int discoveries = 0, reconnects = 0;
-    private volatile NsdManager nsd = null;
-    private volatile NsdManager.DiscoveryListener listener = null;
+    private static volatile NsdManager nsd = null;
+    private static volatile NsdManager.DiscoveryListener listener = null;
 
     private YecShareRelay() {}
 
