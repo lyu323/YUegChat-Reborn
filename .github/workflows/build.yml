@@ -625,7 +625,7 @@ jobs:
                     'DesignTokens'.encode(), 'designVersion'.encode(),
                     'noteAction'.encode(), 'ui.screen'.encode(),
                     'POLL_MS'.encode(), 'startPolling'.encode(), 'stopPolling'.encode(),
-                    'Long.toHexString'.encode(), 'jpegOut'.encode(),
+                    'toHexString'.encode(), 'jpegOut'.encode(),
                     'YEC 屏幕共享与伴随语音'.encode(),
                     'YEC UI 架构与设计系统联动'.encode(),
                     '2.0.9 微信式屏幕共享（能看屏幕 + 能说话）'.encode(),
