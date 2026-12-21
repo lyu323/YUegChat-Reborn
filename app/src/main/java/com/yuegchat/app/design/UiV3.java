@@ -156,6 +156,10 @@ public final class UiV3 {
         return t;
     }
 
+    /** 委托 UiV2：对话框与空态沿用统一语义组件，避免各页再写一份 */
+    public static void dialog(Context c, String title, String msg) { UiV2.dialog(c, title, msg); }
+    public static TextView emptyState(Context c, String text) { return UiV2.emptyState(c, text); }
+
     public static long themed() { return themed; }
     public static long widgets() { return widgets; }
 
