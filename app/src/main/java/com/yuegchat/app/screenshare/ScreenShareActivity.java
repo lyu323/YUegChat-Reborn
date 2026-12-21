@@ -168,6 +168,16 @@ public final class ScreenShareActivity extends Activity {
         }
         startDiagTick();
         applyDiag();
+        // 2.0.12：页面每次回到前台都是一次悬浮窗权限/会话重试点
+        try { com.yuegchat.app.screenshare.YecScreenShareOverlay.ensure(
+                this, peer, mode); } catch (Throwable ignored) {}
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        // 从系统「悬浮窗」设置页返回时必然走这里 → 授权后立即出现小窗
+        try { com.yuegchat.app.screenshare.YecScreenShareOverlay.ensure(
+                this, peer, mode); } catch (Throwable ignored) {}
     }
 
     private void toggleFullscreen() {
@@ -185,22 +195,33 @@ public final class ScreenShareActivity extends Activity {
         fullBtn.setText(fullscreen ? "退出全屏" : "全屏观看");
     }
 
-    /** 2.0.10：诊断串只在内容变化时写 TextView，1s 一次，杜绝每帧布局风暴 */
+    /** 2.0.12：诊断 2s 一次且内容变化才 setText；顺带远端结束检测与悬浮窗兜底重试 */
     private void startDiagTick() {
         AppExecutors.mainDelayed(new Runnable() {
             @Override public void run() {
                 if (isFinishing()) return;
+                // 对面结束共享 → 不再停在旧画面（用户图四问题）
+                if (YecScreenShare.remoteStopped()) {
+                    try { UiKit.toast(ScreenShareActivity.this, "对方已结束共享，已自动返回"); }
+                    catch (Throwable ignored) {}
+                    try { com.yuegchat.app.screenshare.YecScreenShareOverlay.detach(); }
+                    catch (Throwable ignored) {}
+                    finish();
+                    return;
+                }
                 applyDiag();
-                AppExecutors.mainDelayed(this, 1000L);
+                try { com.yuegchat.app.screenshare.YecScreenShareOverlay.ensure(
+                        ScreenShareActivity.this, peer, mode); } catch (Throwable ignored) {}
+                AppExecutors.mainDelayed(this, 2000L);
             }
-        }, 1000L);
+        }, 2000L);
     }
 
     private void applyDiag() {
         String d = YecScreenShare.diagnosis()
                 + "\n" + com.yuegchat.app.screenshare.YecScreenShareOverlay.status()
                 + "\n" + ScreenShareAudio.status()
-                + "\n" + com.yuegchat.app.design.UiV3.status();
+                + "\n" + com.yuegchat.app.design.UiV3.brief();
         if (!d.equals(lastDiag)) { lastDiag = d; if (diag != null) diag.setText(d); }
         if ("viewer".equals(mode)) {
             String st = "正在观看 " + peer + " 的屏幕 · 已收 "
@@ -239,10 +260,21 @@ public final class ScreenShareActivity extends Activity {
                     byte[] buf = new byte[YecScreenShare.FRAG_HEADER
                             + YecScreenShare.FRAG_PAYLOAD];
                     DatagramPacket pkt = new DatagramPacket(buf, buf.length);
+                    long lastAt = System.currentTimeMillis();
                     while (running && YecScreenShare.viewing()) {
+                        // 2.0.12：心跳超时收敛（Echoshare 心跳 + DroidLink 4s 保活思路）
+                        if (YecScreenShare.remoteStopped()
+                                || System.currentTimeMillis() - lastAt
+                                        > YecScreenShare.REMOTE_TIMEOUT_MS) {
+                            YecScreenShare.noteRemoteStopped();
+                            try { YecScreenShare.stop(ScreenShareActivity.this, false); }
+                            catch (Throwable ignored) {}
+                            break;
+                        }
                         try {
                             pkt.setData(buf);
                             socket.receive(pkt);
+                            lastAt = System.currentTimeMillis();
                             byte[] jpeg = YecScreenShare.onFragment(
                                     pkt.getData(), pkt.getLength(), key);
                             if (jpeg == null) continue;
@@ -293,6 +325,9 @@ public final class ScreenShareActivity extends Activity {
     @Override protected void onDestroy() {
         running = false;
         try { if (socket != null) socket.close(); } catch (Throwable ignored) {}
+        // 会话结束或页面销毁时收起悬浮窗，绝不留在桌面形成幽灵窗口
+        try { com.yuegchat.app.screenshare.YecScreenShareOverlay.detachIfIdle(); }
+        catch (Throwable ignored) {}
         super.onDestroy();
     }
 }

@@ -91,6 +91,12 @@ public final class SocialHubActivity extends Activity {
         }), margin(-1, -2, gap / 2));
         box.addView(quick, margin(-1, -2, gap));
 
+        quick.addView(DesignSystem.primaryButton(this, "打开全新 UI V4 模板页",
+                new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Router.go(SocialHubActivity.this, UiTemplateActivity.class);
+            }
+        }), margin(-1, -2, gap / 2));
         quick.addView(DesignSystem.primaryButton(this, "打开全新 UI 展示页",
                 new View.OnClickListener() {
             @Override public void onClick(View v) {

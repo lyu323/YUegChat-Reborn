@@ -100,6 +100,7 @@
         <activity android:name="com.yuegchat.app.screenshare.ScreenShareActivity" android:exported="false"/>
         <activity android:name="com.yuegchat.app.design.DesignShowcaseActivity" android:exported="false"/>
         <activity android:name="com.yuegchat.app.design.SocialHubActivity" android:exported="false"/>
+        <activity android:name="com.yuegchat.app.design.UiTemplateActivity" android:exported="false"/>
         <activity android:name="com.yuegchat.app.yushield.YuShieldActivity" android:exported="false"/>
         <activity android:name="com.yuegchat.app.ui.SelfCheckActivity" android:exported="false" android:label="架构自检"/>
             <!-- 1.0.42：YEC 媒体管线只读共享私有文件（不导出、临时授权） -->

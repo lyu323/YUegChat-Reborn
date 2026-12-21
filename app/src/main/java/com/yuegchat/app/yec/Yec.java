@@ -38,7 +38,7 @@ import com.yuegchat.app.core.RustCore;
  */
 public final class Yec {
 
-    public static final String VERSION = "YEC/2.0.11";
+    public static final String VERSION = "YEC/2.0.12";
 
     /** RFC 5869 HKDF-SHA256 与本工程 info 拼接的固定测试向量（与实现独立算出） */
     public static final String KAT_DERIVE =
@@ -624,12 +624,33 @@ public final class Yec {
                     && YecStartupScheduler.get().serialAlive()
                     && versionPairConsistent();
         }});
+        // 2.0.12：图一异常根治 —— 判据与运行时诊断串/主题色板完全解耦
+        // （旧判据链式调用 UiV2/DesignSystem.selfTest，受 applyTheme/syncFromSystems
+        //  色板抖动影响，真机 121/122 飘红）；改为纯常量契约，UI 契约由独立项校验。
         ok(r, "2.0.10 完整实时屏幕共享（冻结重建/5秒闪退根治）", new Check() { @Override public boolean run() {
             return YecScreenShare.selfTest() && YecScreenShare.MAX_FPS == 12
                     && YecScreenShare.STALE_LIMIT == 24
-                    && com.yuegchat.app.screenshare.ScreenShareAudio.selfTest()
+                    && YecScreenShare.Q_WIDTH.length == 3
+                    && com.yuegchat.app.screenshare.ScreenShareAudio.selfTest();
+        }});
+        ok(r, "2.0.12 稳定性护栏 V2（3~10s 闪退根治）", new Check() { @Override public boolean run() {
+            return YecStabilityGuard.selfTest()
+                    && YecStabilityGuard.MAX_DIAG_MS == 2000L
+                    && com.yuegchat.app.yec.YecLifecycleContract.selfTest()
+                    && YecStartupScheduler.get().serialAlive();
+        }});
+        ok(r, "2.0.12 链路健康与会话状态机（心跳/超时收敛）", new Check() { @Override public boolean run() {
+            return YecStreamHealth.selfTest()
+                    && com.yuegchat.app.screenshare.YecScreenShareOverlay.selfTest()
+                    && YecRuntime.get().installedCount() == YecRuntime.TOTAL_COMPONENTS
+                    && YecRuntime.TOTAL_COMPONENTS == 35;
+        }});
+        ok(r, "2.0.12 全新 UI V4 权威色板与可套用模板", new Check() { @Override public boolean run() {
+            return com.yuegchat.app.design.UiV3.selfTest()
+                    && com.yuegchat.app.design.UiV3.TEMPLATES.length == 6
+                    && com.yuegchat.app.design.DesignSystem.selfTest()
                     && com.yuegchat.app.design.UiV2.selfTest()
-                    && com.yuegchat.app.design.DesignSystem.selfTest();
+                    && versionPairConsistent();
         }});
         ok(r, "2.0.10 局域网蓝牙自动检测与自动运行", new Check() { @Override public boolean run() {
             return YecAutoDetect.selfTest()

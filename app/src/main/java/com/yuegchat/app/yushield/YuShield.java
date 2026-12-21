@@ -30,7 +30,7 @@ import java.util.List;
  */
 public final class YuShield {
 
-    public static final String VERSION = "YUS/2.0.11";
+    public static final String VERSION = "YUS/2.0.12";
 
     private static final YuShield I = new YuShield();
     public static YuShield get() { return I; }
@@ -176,6 +176,23 @@ public final class YuShield {
                         + com.yuegchat.app.yec.YecRootProbe.comboThreshold(),
                         YuShieldPolicy.W_BACKEND,
                         com.yuegchat.app.yec.YecRootProbe.result().rooted));
+            } catch (Throwable ignored) {}
+            try {
+                // 2.0.12：稳定性护栏与链路健康（3~10s 闪退 / 远端结束治理）
+                out.add(new YuShieldReport.Item("YEC 稳定性护栏 V2 与链路健康联动",
+                        com.yuegchat.app.yec.YecStabilityGuard.get().status()
+                        + "\n" + com.yuegchat.app.yec.YecStabilityGuard.get().snapshot()
+                        + "\n" + com.yuegchat.app.yec.YecStreamHealth.get().status()
+                        + "\n" + com.yuegchat.app.screenshare.YecScreenShareOverlay.status(),
+                        YuShieldPolicy.W_BACKEND, false));
+            } catch (Throwable ignored) {}
+            try {
+                // 2.0.12：全新 UI V4 权威色板与可套用模板
+                out.add(new YuShieldReport.Item("YEC 全新 UI V4 与开源模板联动",
+                        com.yuegchat.app.design.UiV3.status()
+                        + "\n" + com.yuegchat.app.design.UiV3.brief()
+                        + "\n契约 " + com.yuegchat.app.design.UiV3.selfTest(),
+                        YuShieldPolicy.W_BACKEND, false));
             } catch (Throwable ignored) {}
             try {
                 // 2.0.11：GitHub 开源工程实践落地结论

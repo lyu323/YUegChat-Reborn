@@ -361,3 +361,36 @@ YU盾 报告 **37** 项、自检页 **130** 卡片、YEC 自检 **90** 项、审
 ### 版本演进补充
 **2.0.11**：画质档/悬浮小窗、GitHub 开源参考落地两系统、全新 UI V3 全局焕新、
 QQ/微信式功能中枢；保持 2.0.10 无闪退契约不回退。
+
+---
+
+## 附：2.0.12 增补（异常根治 / 闪退 / 远端结束 / 悬浮窗 / 全新 UI V4）
+
+### 组件数 33 → 35
+- **第 34 组件 `YecStabilityGuard`**（`yec-stability-v2/2.0.12`）：明细上限 480 字、
+  文本 900 字、诊断 ≥2s；治疗 122 项明细巨型 TextView 造成的 3~10s 主线程布局风暴
+- **第 35 组件 `YecStreamHealth`**（`yec-stream-health/2.0.12`）：IDLE/LIVE/STALE/ENDED
+  四态机 + 心跳/帧/码率记账 + `healthCard()` + 超时收敛，借鉴 Echoshare/DroidLink/
+  LocalCast/PartyScreen/MyCast/ScreenLiveStream
+
+### 屏幕共享（`yec-screenshare/2.0.12`）
+`S_BEAT` 4s 心跳、`REMOTE_TIMEOUT_MS=12s`、`remoteStopped` 远端结束标记；
+STOP 或超时后观看端自动 `finish()` 并收起悬浮窗；`YecStreamHealth` 提供健康卡。
+
+### 悬浮窗（`yec-overlay/2.0.12`）
+`ensure()` 四处重试（onStartCommand / 看门狗 / Activity onResume / 诊断 tick），
+`detachIfIdle()` 会话收口，host/viewer 双目标，拖动贴边（FloatWindow 形态）。
+
+### 全新 UI V4（第 8 层补充）
+`UiV3.overlay()` 挂到 `DesignTokens.syncFromSystems` 与 `UiKit.applyTheme` 末尾 →
+色板不再被打回；`UiKit.primaryButton` 青→紫 8dp、卡片 8dp+描边。
+`UiTemplateActivity` + `activity_ui_template.xml` + `colors_v4.xml` 直接套用
+material-components-android Catalog 的 View 模板（工程已依赖 material 1.11.0）。
+
+### 数字口径
+YU盾 报告 **39** 项、自检页 **135** 卡片、YEC 自检 **93** 项、审计 **201 项**（35 组）、
+组件 **35**。YEC/YU盾 2.0.12，`yec-lifecycle/2.0.12`。
+
+### 版本演进补充
+**2.0.12**：图一异常根治、3~10s 闪退根治、远端结束自动收尾、悬浮窗授权后必现、
+全新 UI V4 权威色板与现成模板套用、心跳与健康卡状态机。

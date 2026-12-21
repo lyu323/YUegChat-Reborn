@@ -223,6 +223,8 @@ public final class UiKit {
         CYAN = C_00D8C6; CYAN_BRIGHT = C_00E5FF; PURPLE = C_7C4DFF;
         BLUE = (a == 1) ? 0xFFFF9100 : ((a == 3 || a == 9) ? 0xFFFF5252 : 0xFF297BFF);
         try { Icons.clearCache(); } catch (Throwable ignored) {}
+        // 2.0.12：主题刷新后重贴 V3 色板，再广播（监听者拿到的是新设计语言）
+        try { com.yuegchat.app.design.UiV3.overlay(); } catch (Throwable ignored) {}
         // 1.0.41：玻璃叠层与动态效果已删除，静态主题只需刷新色板与图标缓存
         com.yuegchat.app.core.RefreshBus.emit(com.yuegchat.app.core.RefreshBus.THEME);
     }
@@ -407,7 +409,10 @@ public final class UiKit {
     public static LinearLayout card(Context c) {
         LinearLayout l = (LinearLayout) XmlUi.card(c);
         // 1.0.41：纯静态底色，不再叠加任何玻璃/磨砂/特效层
-        l.setBackground(round(CARD_2, Tokens.RADIUS_CARD, c));
+        GradientDrawable bg = round(C_1C2333, 8, c);
+        try { bg.setStroke(dp(c, 1), (CYAN_BRIGHT & 0x00FFFFFF) | 0x1A000000); }
+        catch (Throwable ignored) {}
+        l.setBackground(bg);
         int pad = dp(c, Tokens.SPACE_M);
         l.setPadding(pad, pad, pad, pad);
         return l;
@@ -498,7 +503,9 @@ public final class UiKit {
         TextView t = text(c, s, 15, BG_DEEP);
         t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setGravity(Gravity.CENTER);
-        try { t.setBackground(gradient(CYAN, BLUE, 12, c)); }
+        // 2.0.12：M3 Expressive 情感化渐变（电光青 → 柔紫）+ 8dp 默认形状，
+        // 与 2.0.11 之前的「青→蓝 12dp」明显不同，全 App 主按钮同步焕新
+        try { t.setBackground(gradient(CYAN_BRIGHT, PURPLE, 8, c)); }
         catch (Throwable ignored) { t.setBackgroundResource(R.drawable.bg_button); }
         t.setPadding(dp(c, Tokens.SPACE_M + 2), dp(c, 13), dp(c, Tokens.SPACE_M + 2), dp(c, 13));
         if (click != null) { t.setOnClickListener(click); press(t); }

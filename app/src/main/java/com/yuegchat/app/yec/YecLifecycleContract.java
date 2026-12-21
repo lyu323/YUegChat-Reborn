@@ -27,7 +27,7 @@ package com.yuegchat.app.yec;
  */
 public final class YecLifecycleContract {
 
-    public static final String SIGNATURE = "yec-lifecycle/2.0.11";
+    public static final String SIGNATURE = "yec-lifecycle/2.0.12";
 
     /** 每帧/每秒/每次页面切换都会走到的路径 */
     public static final String[] HIGH_FREQUENCY = {
@@ -86,7 +86,7 @@ public final class YecLifecycleContract {
     public static String lastHeavy() { return lastHeavy; }
 
     public static boolean selfTest() {
-        return SIGNATURE.contains("2.0.11")
+        return SIGNATURE.contains("2.0.12")
                 && HIGH_FREQUENCY.length >= 7 && HEAVY.length >= 10
                 && isHighFrequency("onTick") && isHighFrequency("renderDiag")
                 && !isHighFrequency("startVideo")
@@ -103,6 +103,7 @@ public final class YecLifecycleContract {
                 + " · 低分配轮询/复用缓冲(杜绝 30~60s GC/LMK)"
                 + " · 观看端渲染去抖/诊断降频(杜绝 5s 主线程布局风暴)"
                 + " · 画质自适应降质/陈旧帧丢弃(杜绝重档堆积延迟)"
+                + " · 自检明细限长(杜绝 122 项巨型 TextView 布局风暴)"
                 + " · 高频 " + highFrequencyCalls + " / 违规 " + heavyInHigh
                 + " / 串行投递 " + serialDispatches;
     }

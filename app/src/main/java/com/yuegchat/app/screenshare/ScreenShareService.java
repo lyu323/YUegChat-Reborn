@@ -67,6 +67,7 @@ public final class ScreenShareService extends Service {
     private InetAddress target;
     private SecretKeySpec key;
     private long frameSeq = 0, lastFrameAt = 0, lastHash = 0;
+    private int beatTick = 0;
     private int staleFrames = 0, rebuilds = 0, noFrameTicks = 0;
     private long watchdogLastSeq = 0;
     private int realW = 0, realH = 0, realDpi = 0;
@@ -119,11 +120,12 @@ public final class ScreenShareService extends Service {
         super.onCreate();
         try { foregroundNotification(); YecScreenShare.noteService("前台服务已就绪"); }
         catch (Throwable ignored) {}
-        // 2.0.11：悬浮小窗（LAN-Meeting 思路），App 退到后台/切应用仍可一键回共享界面
-        try { YecScreenShareOverlay.attach(this, YecScreenShare.peer()); }
+        // 2.0.12：悬浮小窗由 onStartCommand/看门狗/页面 onResume 多处 ensure 重试，
+        // onCreate 只做一次，不再因「授权发生在服务启动之后」而永久不显示
+        try { YecScreenShareOverlay.ensure(this, YecScreenShare.peer(), "host"); }
         catch (Throwable t) {
-            YecScreenShare.noteError("前台通知失败：" + t.getClass().getSimpleName());
-            AppLog.e("ScreenShareService.fg", t);
+            YecScreenShare.noteError("悬浮窗初始化失败：" + t.getClass().getSimpleName());
+            AppLog.e("ScreenShareService.overlay", t);
         }
     }
 
@@ -144,7 +146,7 @@ public final class ScreenShareService extends Service {
                 .setOngoing(true);
         // 2.0.11：悬浮窗未授权时，通知栏承担「一键回共享界面」降级路径
         try { b.setContentIntent(YecScreenShareOverlay.backIntent(
-                this, YecScreenShare.peer())); } catch (Throwable ignored) {}
+                this, YecScreenShare.peer(), "host")); } catch (Throwable ignored) {}
         Notification n = b.build();
         if (Build.VERSION.SDK_INT >= 29) {
             try { startForeground(NOTIFY_ID, n,
@@ -155,6 +157,9 @@ public final class ScreenShareService extends Service {
 
     @Override public int onStartCommand(Intent i, int flags, int startId) {
         String act = i == null ? "" : i.getAction();
+        // 2.0.12：每次 startService 都是一次「权限可能已变化」的重试点
+        try { YecScreenShareOverlay.ensure(this, YecScreenShare.peer(), "host"); }
+        catch (Throwable ignored) {}
         if (ACTION_STOP.equals(act)) { stopAll(); return START_NOT_STICKY; }
         if (ACTION_PREPARE.equals(act)) return START_STICKY;
         if (!ACTION_SESSION.equals(act)) return START_STICKY;
@@ -269,10 +274,19 @@ public final class ScreenShareService extends Service {
         captureHandler.postDelayed(new Runnable() {
             @Override public void run() {
                 if (!running) return;
+                beatTick++;
+                if (beatTick % 2 == 0) {
+                    try { YecScreenShare.send(ScreenShareService.this,
+                            YecScreenShare.peer(), YecScreenShare.S_BEAT, ""); }
+                    catch (Throwable ignored) {}
+                }
                 if (frameSeq == watchdogLastSeq) {
                     noFrameTicks++;
                     if (noFrameTicks >= 2) rebuildDisplay(noFrameTicks >= 4);
                 } else { noFrameTicks = 0; watchdogLastSeq = frameSeq; }
+                // 2.0.12：Echoshare 心跳 + DroidLink 4s 保活 + 悬浮窗权限变化重试
+                try { YecScreenShareOverlay.ensure(ScreenShareService.this,
+                        YecScreenShare.peer(), "host"); } catch (Throwable ignored) {}
                 captureHandler.postDelayed(this, 2000L);
             }
         }, 2000L);
@@ -328,6 +342,7 @@ public final class ScreenShareService extends Service {
             }
             YecScreenShare.noteFrags(frags.length);
             YecScreenShare.noteSent();
+            YecScreenShare.noteFrameSent(frame.length);
             // 2.0.10：画面内容冻结检测（用户「切应用看不见」的核心修复）
             long h = YecScreenShare.frameHash(jpeg);
             if (h == lastHash) staleFrames++;

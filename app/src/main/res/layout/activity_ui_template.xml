@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2.0.12：直接套用 material-components-android Catalog 的 View 模板形态。
+     工程已依赖 com.google.android.material:material:1.11.0 且主题为
+     Theme.MaterialComponents.DayNight.NoActionBar，故 MaterialToolbar /
+     MaterialCardView / MaterialButton / BottomNavigationView 均可直接 inflate。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/tpl_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@color/v4_bg">
+
+    <com.google.android.material.appbar.MaterialToolbar
+        android:id="@+id/tpl_toolbar"
+        android:layout_width="match_parent"
+        android:layout_height="?attr/actionBarSize"
+        android:background="@color/v4_surface"
+        app:titleTextColor="@color/v4_text"
+        app:title="全新 UI V4"
+        app:subtitleTextColor="@color/v4_text_muted"
+        app:subtitle="Material Components 现成模板 · 可直接套用"/>
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:fillViewport="true">
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="YUegChat"
+                android:textColor="@color/v4_text"
+                android:textSize="28sp"
+                android:textStyle="bold"
+                android:letterSpacing="-0.02"
+                android:paddingBottom="4dp"/>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="电光青蓝 × 柔紫 · 8dp 形状 · M3 Expressive 情感化配色"
+                android:textColor="@color/v4_text_muted"
+                android:textSize="12sp"
+                android:paddingBottom="16dp"/>
+
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                app:cardBackgroundColor="@color/v4_elevated"
+                app:cardCornerRadius="8dp"
+                app:cardElevation="0dp"
+                app:strokeColor="@color/v4_border"
+                app:strokeWidth="1dp"
+                android:layout_marginBottom="12dp">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:orientation="vertical" android:padding="16dp">
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:text="消息" android:textColor="@color/v4_accent"
+                        android:textSize="15sp" android:textStyle="bold"/>
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:text="会话列表 · 置顶 / 免打扰 / 未读角标 · 分段列表"
+                        android:textColor="@color/v4_text_sub" android:textSize="13sp"
+                        android:paddingTop="6dp"/>
+                    <View android:layout_width="match_parent" android:layout_height="1dp"
+                        android:background="@color/v4_border" android:layout_marginTop="10dp"/>
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:text="林囚宇   在吗            刚刚   2"
+                        android:textColor="@color/v4_text" android:textSize="13sp"
+                        android:paddingTop="10dp"/>
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:text="本地群聊   创建群或按群号加入"
+                        android:textColor="@color/v4_text" android:textSize="13sp"
+                        android:paddingTop="8dp"/>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                app:cardBackgroundColor="@color/v4_elevated"
+                app:cardCornerRadius="8dp"
+                app:cardElevation="0dp"
+                app:strokeColor="@color/v4_border"
+                app:strokeWidth="1dp"
+                android:layout_marginBottom="12dp">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:orientation="vertical" android:padding="16dp">
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:text="屏幕共享" android:textColor="@color/v4_accent"
+                        android:textSize="15sp" android:textStyle="bold"/>
+                    <TextView android:id="@+id/tpl_share_status"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:text="画质档 / 悬浮窗 / 心跳 / 链路健康"
+                        android:textColor="@color/v4_text_sub" android:textSize="13sp"
+                        android:paddingTop="6dp"/>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/tpl_btn_hub"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="打开功能中枢"
+                android:textColor="@color/v4_bg"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                app:cornerRadius="8dp"
+                app:backgroundTint="@color/v4_accent"/>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/tpl_btn_check"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="进入架构自检"
+                android:textColor="@color/v4_text"
+                android:textSize="15sp"
+                app:cornerRadius="8dp"
+                app:backgroundTint="@color/v4_elevated"
+                app:strokeColor="@color/v4_border"
+                app:strokeWidth="1dp"
+                android:layout_marginTop="8dp"/>
+        </LinearLayout>
+    </ScrollView>
+
+    <com.google.android.material.bottomnavigation.BottomNavigationView
+        android:id="@+id/tpl_bottom"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/v4_surface"
+        app:itemIconTint="@color/v4_accent"
+        app:itemTextColor="@color/v4_accent"
+        app:menu="@menu/template_nav"/>
+</LinearLayout>

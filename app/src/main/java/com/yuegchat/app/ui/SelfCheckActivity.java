@@ -42,7 +42,7 @@ public class SelfCheckActivity extends BaseActivity {
         run();
         box.addView(UiKit.primaryButton(SelfCheckActivity.this, "复制自检报告", new View.OnClickListener() {
             @Override public void onClick(View v) {
-                StringBuilder sb = new StringBuilder("YUegChat 架构自检 · 2.0.11\n\n");
+                StringBuilder sb = new StringBuilder("YUegChat 架构自检 · 2.0.12\n\n");
                 for (String l : lines) sb.append(l).append('\n');
                 UiKit.copy(SelfCheckActivity.this, "自检报告", sb.toString());
             }
@@ -103,7 +103,8 @@ public class SelfCheckActivity extends BaseActivity {
             check("YEC/1 自研加密系统", r.fail == 0,
                     r.pass + "/" + (r.pass + r.fail) + " 项密码学自检通过 · "
                     + com.yuegchat.app.yec.YecCipher.metrics()
-                    + "\n" + r.detail.toString().trim().replace("\n", " · "));
+                    + "\n" + com.yuegchat.app.yec.YecStabilityGuard.clipDetail(
+                            r.detail.toString().trim().replace("\n", " · ")));
         }});
         safe("yec-arch", new Runnable() { @Override public void run() {
             String st = com.yuegchat.app.yec.Yec.get().status();
@@ -955,6 +956,62 @@ public class SelfCheckActivity extends BaseActivity {
                     "YEC 加密内核 + YU盾 环境防护 + Rust 原生核心 · "
                     + com.yuegchat.app.yec.YecRuntime.get().installDetail()
                     + " · 第 27 组件 VoipCallKey 通话密钥协商 · YU盾 报告含密钥与音频链路联动");
+        }});
+        safe("yec-2012-template", new Runnable() { @Override public void run() {
+            check("2.0.12 现成 UI 模板可直接套用（Material Catalog）",
+                    com.yuegchat.app.design.UiTemplateActivity.selfTest()
+                    && com.yuegchat.app.design.UiV3.TEMPLATES.length == 6,
+                    "MaterialToolbar / MaterialCardView(8dp+描边) / MaterialButton(8dp) / "
+                    + "BottomNavigationView 直接 inflate · 工程已依赖 material 1.11.0"
+                    + " · 无新依赖、无 Compose/Kotlin");
+            try {
+                android.widget.TextView entry = new android.widget.TextView(SelfCheckActivity.this);
+                entry.setText("› 打开全新 UI V4 模板页");
+                entry.setTextColor(com.yuegchat.app.design.DesignTokens.ACCENT);
+                entry.setTextSize(com.yuegchat.app.design.DesignTokens.TEXT_BODY);
+                entry.setPadding(0, UiKit.dp(SelfCheckActivity.this, 8), 0, 0);
+                entry.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        try { startActivity(new android.content.Intent(SelfCheckActivity.this,
+                                com.yuegchat.app.design.UiTemplateActivity.class)); }
+                        catch (Throwable ignored) {}
+                    }
+                });
+                box.addView(entry);
+            } catch (Throwable ignored) {}
+        }});
+        safe("yec-2012-stability", new Runnable() { @Override public void run() {
+            check("2.0.12 稳定性护栏 V2（3~10s 闪退根治）",
+                    com.yuegchat.app.yec.YecStabilityGuard.selfTest()
+                    && com.yuegchat.app.yec.YecLifecycleContract.selfTest()
+                    && com.yuegchat.app.yec.YecStartupScheduler.get().serialAlive(),
+                    "自检明细限长 480 字 + 诊断文本 900 字 + 诊断间隔 ≥2s"
+                    + " · 旧版把 122 项明细拼成一个巨型 TextView 造成主线程布局风暴"
+                    + " · " + com.yuegchat.app.yec.YecStabilityGuard.get().status());
+        }});
+        safe("yec-2012-health", new Runnable() { @Override public void run() {
+            check("2.0.12 链路健康与会话状态机（心跳/超时收敛）",
+                    com.yuegchat.app.yec.YecStreamHealth.selfTest()
+                    && com.yuegchat.app.yec.YecScreenShare.selfTest(),
+                    com.yuegchat.app.yec.YecStreamHealth.get().status()
+                    + " · 对面结束/心跳超时自动收尾，不再停在旧画面");
+        }});
+        safe("yec-2012-overlay", new Runnable() { @Override public void run() {
+            check("2.0.12 悬浮窗授权后必现 + 远端结束自动返回",
+                    com.yuegchat.app.screenshare.YecScreenShareOverlay.selfTest()
+                    && com.yuegchat.app.yec.YecScreenShare.REMOTE_TIMEOUT_MS == 12000L,
+                    "onStartCommand / 看门狗 / Activity onResume / 诊断 tick 四处 ensure 重试"
+                    + " · host/viewer 双目标 · 会话结束自动收起"
+                    + " · " + com.yuegchat.app.screenshare.YecScreenShareOverlay.status());
+        }});
+        safe("yec-2012-ui-v4", new Runnable() { @Override public void run() {
+            check("2.0.12 全新 UI V4 权威色板（GitHub 可套用模板）",
+                    com.yuegchat.app.design.UiV3.selfTest()
+                    && com.yuegchat.app.design.UiV3.TEMPLATES.length == 6
+                    && com.yuegchat.app.design.DesignSystem.selfTest(),
+                    "色板被打回是 2.0.11 看不出变化的根因：applyTheme/syncFromSystems 末尾重贴"
+                    + " · 主按钮青→紫 8dp / 卡片 8dp+描边"
+                    + " · " + com.yuegchat.app.design.UiV3.brief());
         }});
         safe("yec-2011-quality", new Runnable() { @Override public void run() {
             check("2.0.11 画质档与悬浮小窗（切应用一键返回）",

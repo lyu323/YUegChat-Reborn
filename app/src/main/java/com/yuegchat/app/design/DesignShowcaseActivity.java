@@ -99,6 +99,14 @@ public final class DesignShowcaseActivity extends Activity {
                 shell.status.setText(UiV2.status());
             }
         }));
+        sysCard.addView(DesignSystem.primaryButton(this, "打开全新 UI V4 模板页",
+                new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                try { startActivity(new android.content.Intent(
+                        DesignShowcaseActivity.this, UiTemplateActivity.class)); }
+                catch (Throwable ignored) {}
+            }
+        }), margin(-1, -2, gap / 2));
         sysCard.addView(DesignSystem.primaryButton(this, "打开功能中枢（全新 UI V3）",
                 new View.OnClickListener() {
             @Override public void onClick(View v) {

@@ -433,3 +433,40 @@ OpenCSS/Piik（LAN 直连信令）。
 YEC/YU盾 2.0.11、`yec-screenshare/2.0.11`、`yec-overlay/2.0.11`、
 `yec-integrity-v3/2.0.11`、`yec-social-hub/2.0.11`、`yuegchat-ui-v3/2.0.11`；
 组件 33、YU盾 报告 37 项、自检页 130 卡片、YEC 自检 90 项、审计 195 项（34 组）。
+
+---
+
+## 附：2.0.12 逐项增补
+
+### 第 34/35 组件
+| 组件 | 是什么 / 干什么 | 配合 | 核心度 |
+| --- | --- | --- | --- |
+| `YecStabilityGuard` | 明细限长/文本限长/诊断间隔护栏，clipDetail 失败项优先 | `SelfCheckActivity`、`ScreenShareActivity`、YU盾 报告 | ★★ |
+| `YecStreamHealth` | IDLE/LIVE/STALE/ENDED 状态机、心跳/FPS/码率/冻结/丢弃记账、healthCard()、evaluate()/markEnded() | `YecScreenShare`、`ScreenShareService`、`UiTemplateActivity` | ★★ |
+
+### 新增/重写类
+| 类 | 是什么 | 干什么用 | 核心度 |
+| --- | --- | --- | --- |
+| `YecScreenShareOverlay`（重写） | `yec-overlay/2.0.12` | ensure 四处重试、host/viewer 双目标、拖动贴边、detachIfIdle、状态可定位 | ★★ |
+| `UiTemplateActivity` | `yuegchat-ui-template/2.0.12` | 直接 inflate material Catalog 形态的 XML 模板页 | ★ |
+| `activity_ui_template.xml` / `colors_v4.xml` / `template_nav.xml` | 现成 View 模板资源 | MaterialToolbar/CardView/Button/BottomNavigationView + V4 语义色 | ★ |
+
+### 开源参考与借鉴点（本轮新增，不引入依赖、不复制代码）
+Echoshare（心跳/自动恢复）、DroidLink（4s 心跳/重连）、LocalCast（广播健康卡/
+画质预设/自动重连）、PartyScreen（最新帧/丢陈旧帧/PLI 限速）、MyCast（MediaCodec
+硬编/动态码率/mDNS 发现/零依赖）、ScreenLiveStream（收发合一/实时 FPS 码率 RTT）、
+FloatWindow（拖动贴边/指定界面显示/权限监听）、material-components-android Catalog
+（View 模板）、TUIKit（原生 View IM 组件）、aurora-imui（Java/MIT 消息列表）、
+iTopicChat（Java 仿微信整套 UI）、JuggleChat（Java + Material Components）、
+ScrcpyForAndroid（mDNS 发现，后续方向）。
+
+### 屏幕共享开源项目适配度排序
+LocalCast ≈ MyCast > ScreenLiveStream ≈ PartyScreen > Lumen/LAN-Meeting/Echoshare/
+OpenCSS/Piik > Dorisoy.Mediasoup/WebRTC（需重型依赖与服务端）。
+下一步最高收益：JPEG 逐帧 → MediaCodec 硬编 H.264（本版未落地，如实说明）。
+
+### 数字
+YEC/YU盾 2.0.12、`yec-screenshare/2.0.12`、`yec-overlay/2.0.12`、
+`yec-stability-v2/2.0.12`、`yec-stream-health/2.0.12`、`yuegchat-ui-v3/2.0.12`、
+`yuegchat-ui-template/2.0.12`；组件 35、YU盾 报告 39 项、自检页 135 卡片、
+YEC 自检 93 项、审计 201 项（35 组）。

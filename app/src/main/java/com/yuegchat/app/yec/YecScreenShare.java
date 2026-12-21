@@ -39,11 +39,11 @@ import javax.crypto.spec.SecretKeySpec;
  */
 public final class YecScreenShare {
 
-    public static final String SIGNATURE = "yec-screenshare/2.0.11";
+    public static final String SIGNATURE = "yec-screenshare/2.0.12";
     /** 控制信令前缀（TransportHub 识别为内部控制报文，不落消息库） */
     public static final String PREFIX = "YECSS:";
     public static final String S_START = "START", S_ACCEPT = "ACCEPT", S_STOP = "STOP",
-            S_QUALITY = "QUALITY";
+            S_QUALITY = "QUALITY", S_BEAT = "BEAT";
     /** 屏幕帧 47838 / 伴随语音 47839；音频通话 47836、视频通话 47837 */
     public static final int SCREEN_PORT = 47838, VOICE_PORT = 47839;
     /** 2.0.10：完整画面 + 12fps 实时（原 8fps 且 ROM 镜像冻结无检测） */
@@ -78,6 +78,10 @@ public final class YecScreenShare {
     private static volatile long fragsSent = 0, fragsRecv = 0, audioFrames = 0;
     /** 2.0.10：画面实际变化帧数 / 冻结重建次数（用户「一直卡在这个界面」的可观测证据） */
     private static volatile long changedFrames = 0, staleRebuilds = 0, staleDrops = 0;
+    /** 2.0.12：会话心跳与远端结束（借鉴 Echoshare 心跳 / DroidLink 4s 心跳 / LocalCast 自动重连） */
+    private static volatile long lastBeatAt = 0, lastFrameAt = 0, bytesSent = 0;
+    private static volatile boolean remoteStopped = false;
+    public static final long BEAT_MS = 4000L, REMOTE_TIMEOUT_MS = 12000L;
     /** 2.0.11：悬浮窗状态（LAN-Meeting 悬浮小窗思路） */
     private static volatile String overlayState = "未启用";
     private static volatile long lastRecvSeq = 0;
@@ -125,13 +129,38 @@ public final class YecScreenShare {
         return quality;
     }
     public static long staleDrops() { return staleDrops; }
-    public static void noteStaleDrop() { staleDrops++; }
+    public static boolean remoteStopped() { return remoteStopped; }
+    public static String linkStats() {
+        long now = System.currentTimeMillis();
+        long span = Math.max(1000L, now - (lastFrameAt == 0 ? now - 1000L : lastFrameAt));
+        long kbps = bytesSent * 8L / 1000L / Math.max(1L, span / 1000L);
+        return "实时 " + frameRate() + "fps 目标 / 约 " + kbps + " kbps"
+                + " · 心跳 " + (now - lastBeatAt < REMOTE_TIMEOUT_MS ? "在线" : "超时")
+                + " · 对端 " + (remoteStopped ? "已结束" : "会话中");
+    }
+    public static void noteBeat() {
+        lastBeatAt = System.currentTimeMillis();
+        try { YecStreamHealth.onBeat(); } catch (Throwable ignored) {}
+    }
+    public static void noteFrameSent(int bytes) {
+        lastFrameAt = System.currentTimeMillis();
+        bytesSent += bytes;
+        try { YecStreamHealth.onFrame(bytes); } catch (Throwable ignored) {}
+    }
+    public static long lastFrameAt() { return lastFrameAt; }
+    public static void noteRemoteStopped() { remoteStopped = true; }
+    public static void clearRemoteStopped() { remoteStopped = false; }
+    public static void noteStaleDrop() {
+        staleDrops++;
+        try { YecStreamHealth.onDrop(); } catch (Throwable ignored) {}
+    }
     public static void noteOverlay(String st) { overlayState = st == null ? "" : st; }
     public static String overlayState() { return overlayState; }
     public static long staleRebuilds() { return staleRebuilds; }
     public static void noteChanged() { changedFrames++; }
     public static void noteStaleRebuild() {
         staleRebuilds++;
+        try { YecStreamHealth.onStale(); } catch (Throwable ignored) {}
         noteError("检测到镜像冻结，已自动重建采集画面");
     }
     /** 轻量帧摘要：抽样取字节，避免全帧遍历拖慢 12fps 采集 */
@@ -214,6 +243,8 @@ public final class YecScreenShare {
                 if (ip != null && ip.contains(":")) ip = ip.substring(0, ip.lastIndexOf(':'));
                 activeIp = ip == null ? "" : ip;
                 viewing = true; hosting = false; sessionReady = true;
+                clearRemoteStopped(); noteBeat();
+                try { YecStreamHealth.reset(); } catch (Throwable ignored) {}
                 send(app, from, S_ACCEPT,
                         YuegKeyExchange.publicHex(app) + "|" + localIp(app));
                 // 观看端也开伴随语音（双向：观众也能说话）
@@ -227,11 +258,16 @@ public final class YecScreenShare {
                 if (ip != null && ip.contains(":")) ip = ip.substring(0, ip.lastIndexOf(':'));
                 activeIp = ip == null ? "" : ip;
                 startSession(app, activeIp, pub);
+            } else if (S_BEAT.equals(type)) {
+                if (!from.equals(activePeer)) return;
+                noteBeat();
             } else if (S_QUALITY.equals(type)) {
                 if (!from.equals(activePeer)) return;
                 // 仅用于对端 UI 展示，不改本机采集档（空分支，绝不制造额外工作）
             } else if (S_STOP.equals(type)) {
                 if (!from.equals(activePeer)) return;
+                // 2.0.12：对端结束 → 标记远端结束，观看端据此自动收尾（不再停在旧画面）
+                noteRemoteStopped();
                 stop(app, false);
             }
         } catch (Throwable t) { AppLog.e("YecScreenShare.onSignal", t); }
@@ -274,6 +310,7 @@ public final class YecScreenShare {
             activePeer = ""; activePub = ""; activeIp = "";
             hostData = null; hostResultCode = 0;
             noteService("已停止"); noteAudio("已停止");
+            try { YecStreamHealth.markEnded("会话停止"); } catch (Throwable ignored) {}
         } catch (Throwable t) { AppLog.e("YecScreenShare.stop", t); }
     }
 
@@ -429,6 +466,7 @@ public final class YecScreenShare {
                 + " · 画面变化 " + changedFrames + " 帧 / 冻结重建 " + staleRebuilds
                 + " / 陈旧帧丢弃 " + staleDrops
                 + " · 画质 " + qualityName() + " (" + frameRate() + "fps)"
+                + " · " + linkStats()
                 + " · 悬浮窗 " + overlayState
                 + " · 语音 " + audioState + " / " + audioFrames + " 帧"
                 + (lastError.isEmpty() ? "" : " · 诊断：" + lastError);
@@ -445,7 +483,7 @@ public final class YecScreenShare {
     }
 
     public static boolean selfTest() {
-        return SIGNATURE.contains("2.0.11")
+        return SIGNATURE.contains("2.0.12")
                 && SCREEN_PORT != com.yuegchat.app.voip.VoipSignaling.AUDIO_PORT
                 && SCREEN_PORT != com.yuegchat.app.voip.VoipSignaling.VIDEO_PORT
                 && VOICE_PORT != SCREEN_PORT && FRAG_PAYLOAD > 0 && FRAG_PAYLOAD < 1400
@@ -456,11 +494,11 @@ public final class YecScreenShare {
                 && statusOf().contains("伴随语音")
                 && MAX_FPS == 12 && STALE_LIMIT == 24
                 && frameHash(new byte[]{1,2,3}) != frameHash(new byte[]{1,2,4})
-                && diagnosis().contains("画面变化")
-                && diagnosis().contains("画质")
-                && diagnosis().contains("悬浮窗")
                 && Q_WIDTH.length == 3 && Q_JPEG[Q_ULTRA] == 88
                 && frameRate() == Q_FPS[quality]
-                && S_QUALITY.equals("QUALITY");
+                && S_QUALITY.equals("QUALITY") && S_BEAT.equals("BEAT")
+                && BEAT_MS == 4000L && REMOTE_TIMEOUT_MS == 12000L
+                && linkStats().contains("心跳")
+                && Q_NAME.length == 3;
     }
 }

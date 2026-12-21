@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2.0.12 全新 UI V4 语义色（UiV3.overlay 权威色板同源，供现成 Material 模板直接套用） -->
+<resources>
+    <color name="v4_bg">#ff080a14</color>
+    <color name="v4_surface">#ff131a28</color>
+    <color name="v4_elevated">#ff1b2436</color>
+    <color name="v4_accent">#ff7de9ff</color>
+    <color name="v4_purple">#ffb388ff</color>
+    <color name="v4_blue">#ff5b7cff</color>
+    <color name="v4_text">#fff8fbff</color>
+    <color name="v4_text_sub">#ffc0cfea</color>
+    <color name="v4_text_muted">#ff93a4c4</color>
+    <color name="v4_border">#337de9ff</color>
+    <color name="v4_success">#ff00e676</color>
+</resources>

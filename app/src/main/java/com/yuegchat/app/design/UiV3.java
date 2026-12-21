@@ -29,10 +29,19 @@ import com.yuegchat.app.ui.UiKit;
  */
 public final class UiV3 {
 
-    public static final String SIGNATURE = "yuegchat-ui-v3/2.0.11";
+    public static final String SIGNATURE = "yuegchat-ui-v3/2.0.12";
     public static final String[] REFERENCES = {
             "Material 3 Expressive", "FormaUI", "Compose-Settings",
             "ComposeCookBook", "fluentui-android", "EzChat/HTQ_QQ/SHChatMessageUI"
+    };
+    /** 2.0.12：GitHub 上「现成可直接套用」的 View 体系 UI 模板/组件库（工程已有 material 依赖） */
+    public static final String[] TEMPLATES = {
+            "material-components-android Catalog (View 模板, 工程已依赖)",
+            "TUIKit 腾讯云 IM UI (原生 Android View, 会话/聊天/联系人/群组/主题)",
+            "jpush/aurora-imui (Java/MIT, MessageList+InputView 可直接套用)",
+            "iTopicChat (Java/MVC 仿微信整套 IM UI)",
+            "JuggleChat Android (Java, Material Components, 会话/朋友圈/浮窗)",
+            "alorma/Compose-Settings (分段列表模板)"
     };
 
     /** M3 Expressive 形状库概念 → 5 种语义形状（圆角档，单位 dp） */
@@ -48,9 +57,19 @@ public final class UiV3 {
     public static void applyGlobal(Activity a) {
         if (a == null) return;
         try { UiV2.applyGlobal(a); } catch (Throwable ignored) {}
-        applyV3Palette();
+        overlay();
         themed++;
     }
+
+    /**
+     * 2.0.12 核心修复（用户「UI 没有变化」）：
+     * 2.0.11 的覆写只在 Activity onCreate 末尾做一次，而 UiKit.applyTheme() 与
+     * DesignTokens.syncFromSystems()（经 YecUiContract.semantic 高频调用）都会把
+     * 色板恢复成默认青蓝/暗色 → V3 色板刚贴上就被打回，肉眼完全看不出变化。
+     * 本方法作为**唯一权威重贴入口**，挂到 applyTheme 与 syncFromSystems 末尾，
+     * 保证任何时刻取色都是新设计语言；只赋值、不调用同步方法、不 emit 事件，绝不递归。
+     */
+    public static void overlay() { applyV3Palette(); }
 
     /** 覆写 UiKit 可变色板 → 旧页面整体换色；语义色仍由两系统权威覆盖 */
     private static void applyV3Palette() {
@@ -81,10 +100,15 @@ public final class UiV3 {
             UiKit.C_A1B4D8 = 0xFFC0CFEA;
         } catch (Throwable ignored) {}
         try {
-            DesignTokens.syncFromSystems();
+            // 不调用 syncFromSystems：它末尾会回调 overlay()，避免 V3 ↔ Tokens 递归
             DesignTokens.ACCENT = UiKit.CYAN_BRIGHT;
             DesignTokens.ACCENT_2 = UiKit.BLUE;
             DesignTokens.INFO = UiKit.PURPLE;
+            // 语义色仍由两系统权威覆盖，不随主题漂移
+            DesignTokens.SUCCESS = com.yuegchat.app.yec.YecUiContract.okColor();
+            DesignTokens.DANGER = com.yuegchat.app.yec.YecUiContract.failColor();
+            DesignTokens.WARNING = com.yuegchat.app.yushield.YuShieldPolicy.levelColor(
+                    com.yuegchat.app.yushield.YuShieldPolicy.LEVEL_NOTICE);
             DesignTokens.BG_SURFACE = UiKit.C_111520;
             DesignTokens.BG_ELEVATED = UiKit.C_1C2333;
             DesignTokens.TEXT_SECONDARY = UiKit.C_A1B4D8;
@@ -160,6 +184,12 @@ public final class UiV3 {
     public static void dialog(Context c, String title, String msg) { UiV2.dialog(c, title, msg); }
     public static TextView emptyState(Context c, String text) { return UiV2.emptyState(c, text); }
 
+    /** 2.0.12：诊断串专用短摘要（避免每 2s 把 6 个参考名拼进 TextView） */
+    public static String brief() {
+        return SIGNATURE + " · 主题 " + UiV2.themeName() + " / 8dp 形状 / "
+                + TEMPLATES.length + " 套可套用模板 · 全局焕新 " + themed + " 次";
+    }
+
     public static long themed() { return themed; }
     public static long widgets() { return widgets; }
 
@@ -172,11 +202,12 @@ public final class UiV3 {
     }
 
     public static boolean selfTest() {
-        return SIGNATURE.contains("2.0.11")
+        return SIGNATURE.contains("2.0.12")
                 && REFERENCES.length == 6 && DEFAULT_CORNER == 8
                 && SHAPE_FULL > SHAPE_LARGE
                 && status().contains("FormaUI")
                 && status().contains("分段列表")
+                && TEMPLATES.length == 6 && brief().contains("可套用模板")
                 && DesignTokens.selfTest() && DesignSystem.selfTest() && UiV2.selfTest();
     }
 }

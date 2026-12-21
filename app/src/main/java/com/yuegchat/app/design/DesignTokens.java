@@ -75,6 +75,8 @@ public final class DesignTokens {
         TEXT_SECONDARY = UiKit.TEXT_SUB;
         TEXT_TERTIARY = UiKit.TEXT_MUTED;
         BORDER = UiKit.DIVIDER;
+        // 2.0.12：V3 为唯一权威色板，任何同步之后都重贴（不递归、不 emit）
+        try { com.yuegchat.app.design.UiV3.overlay(); } catch (Throwable ignored) {}
     }
 
     public static String status() {
