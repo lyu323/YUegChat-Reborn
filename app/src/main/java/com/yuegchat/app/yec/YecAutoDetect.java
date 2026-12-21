@@ -128,7 +128,7 @@ public final class YecAutoDetect {
                 }
             }
         } catch (Throwable ignored) {}
-        ipv4Count = n;
+        I.ipv4Count = n;
         return best;
     }
 
