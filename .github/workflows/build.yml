@@ -650,8 +650,8 @@ jobs:
                     '2.0.10 完整实时屏幕共享（切应用可见）'.encode(),
                     '2.0.10 局域网蓝牙自动检测（打开 App 自动运行）'.encode(),
                     '2.0.10 全新完整 UI 体系（两系统联动）'.encode(),
-                    '正在共享屏幕'.encode(), '可同时说话'.encode()]:
-                    '可同时说话'.encode(), '静音 / 取消静音'.encode()]:
+                    '正在共享屏幕'.encode(), '可同时说话'.encode(),
+                    '静音 / 取消静音'.encode()]:
               assert s in d, s
           for gone in [b'Lcom/yuegchat/app/plugins/', b'Lcom/yuegchat/app/wireless/',
                        b'Lcom/yuegchat/app/ui/Toolbox;', b'ShizukuTerminalActivity',
