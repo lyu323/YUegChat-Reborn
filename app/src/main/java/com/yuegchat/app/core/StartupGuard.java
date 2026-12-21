@@ -76,7 +76,7 @@ public final class StartupGuard {
         try {
             SharedPreferences sp = (c == null ? app : c.getApplicationContext())
                     .getSharedPreferences(PREF, Context.MODE_PRIVATE);
-            sp.edit().putInt("fail_count", 0).putLong("last_ready", System.currentTimeMillis()).commit();
+            sp.edit().putInt("fail_count", 0).putLong("last_ready", System.currentTimeMillis()).apply();
         } catch (Throwable ignored) {}
     }
 
@@ -113,7 +113,7 @@ public final class StartupGuard {
             long w = p.getLong("window_start", 0L);
             int n = p.getInt("fail_count", 0);
             if (now - w > WINDOW_MS) { n = 0; w = now; }
-            p.edit().putLong("window_start", w).putInt("fail_count", n + 1).commit();
+            p.edit().putLong("window_start", w).putInt("fail_count", n + 1).apply();
         } catch (Throwable ignored) {}
     }
 

@@ -33,6 +33,8 @@ public final class YecExitContract {
             "FLAG_ACTIVITY_CLEAR_TASK", "finishAffinity"
     };
     public static final int FLAG_CLEAR_TASK = Intent.FLAG_ACTIVITY_CLEAR_TASK;
+    /** 2.0.1：版本变更首启宽限期，期间绝不把「本机合法变更」升级成恢复/重启动作 */
+    public static final long FIRST_LAUNCH_GRACE_MS = 15000L;
 
     /** 绘制 / 渲染管线堆栈特征（这些帧回调抛异常时不能再制造任何 UI 动作） */
     private static final String[] RENDER_FRAMES = {
@@ -74,6 +76,13 @@ public final class YecExitContract {
         return isRenderCrash(t) || BitmapGuard.isRecycledBitmap(t);
     }
 
+    /** 2.0.1：首启宽限期内，异常兜底一律静默 + 不累计启动失败 */
+    public static boolean inFirstLaunchGrace() {
+        try {
+            return com.yuegchat.app.yec.YecStartupScheduler.get().inBaselineGrace();
+        } catch (Throwable ignored) { return false; }
+    }
+
     /** 硬契约：进程不得被本 App 自己结束 */
     public static boolean allowsProcessKill() { return false; }
     public static boolean allowsClearTask() { return false; }
@@ -81,6 +90,7 @@ public final class YecExitContract {
 
     public static String status() {
         return SIGNATURE + " · 绘制崩溃静默隔离开启 · 进程终止/清栈/守卫永久退役 全部禁止"
+                + " · 首启宽限 " + (inFirstLaunchGrace() ? "生效中" : "已结束")
                 + " · 守卫 " + (MainLooperGuard.installed() ? "已安装" : "未安装")
                 + " · " + MainLooperGuard.status()
                 + " · " + YecExitGuard.status();
@@ -99,6 +109,7 @@ public final class YecExitContract {
                 && !isRenderCrash(new IllegalStateException("plain"))
                 && !allowsProcessKill() && !allowsClearTask() && !allowsGuardRetire()
                 && FLAG_CLEAR_TASK != 0 && FORBIDDEN.length >= 4
+                && FIRST_LAUNCH_GRACE_MS >= 15000L
                 && status().contains("静默隔离")
                 && MainLooperGuard.selfTest() && YecExitGuard.selfTest();
     }

@@ -30,7 +30,7 @@ import java.util.List;
  */
 public final class YuShield {
 
-    public static final String VERSION = "YUS/2.0.0";
+    public static final String VERSION = "YUS/2.0.1";
 
     private static final YuShield I = new YuShield();
     public static YuShield get() { return I; }
@@ -176,6 +176,13 @@ public final class YuShield {
                         + com.yuegchat.app.yec.YecRootProbe.comboThreshold(),
                         YuShieldPolicy.W_BACKEND,
                         com.yuegchat.app.yec.YecRootProbe.result().rooted));
+            } catch (Throwable ignored) {}
+            try {
+                // 2.0.1：首启分期与本地库校验联动（「装新版本过一会退出」的可观测结论）
+                out.add(new YuShieldReport.Item("首启分期与本地库校验联动",
+                        com.yuegchat.app.yec.YecStartupScheduler.get().status()
+                        + " · " + com.yuegchat.app.yec.YecDbGuard.status(),
+                        YuShieldPolicy.W_BACKEND, false));
             } catch (Throwable ignored) {}
             try {
                 // 1.0.58：内核 / 驱动面（DFRoot / DirtyFrag / KSU-LKM 越狱模式）

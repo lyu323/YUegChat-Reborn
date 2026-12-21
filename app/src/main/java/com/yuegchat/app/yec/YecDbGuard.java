@@ -48,6 +48,8 @@ public final class YecDbGuard {
             K_HISTORY = "history", K_LAST_ACTION = "last_action";
     private static final String SNAPSHOT = "snapshot.vault";
     private static final String REASON_USER = "用户确认重基线", REASON_RESTORE = "可信快照复原后";
+    /** 2.0.1：版本变更首启的「本机合法变更」，显式放行重基线，绝不判篡改/复原 */
+    private static final String REASON_UPGRADE = "版本升级首启基线重建";
     private static final String ANCHOR_DIR = "yec_guard", ANCHOR = "anchor";
     private static final Charset UTF8 = Charset.forName("UTF-8");
 
@@ -125,9 +127,16 @@ public final class YecDbGuard {
                 rebaseline(app, "首次安装");
             } else if (!anchor) {
                 markViolation(app, "校验锚点被移除（基线仍在）");
+            } else if (YecStartupScheduler.get().inBaselineGrace()) {
+                // 2.0.1：升级首启的确定性根因修复。旧基线是旧版本签的，
+                // 新版本初始化必然改动关键作用域；旧版在这里直接 verify →
+                // 判「被篡改」→ 主线程同步删表回填 + 全局刷新 → 启动超时被杀，
+                // 表现为「装完新版本打开，过一会退出，再开就好」。
+                // 现在首启宽限内一律按本机合法变更异步重建基线，不判违规、
+                // 不复原、不发 RefreshBus，重活全部投 IO 线程。
+                deferUpgradeRebaseline(app);
             } else {
-                verify(app);
-                saveSnapshot(app);   // 1.0.55：可信状态留一份加密快照供异常复原
+                verifyAsync(app);
             }
         } catch (Throwable t) {
             try { com.yuegchat.app.core.AppLog.e("YecDbGuard.init", t); }
@@ -162,6 +171,54 @@ public final class YecDbGuard {
         return o.toString();
     }
 
+    /** 2.0.1：首启基线重建与校验全部走 IO 线程，主线程只做轻量标记 */
+    private static void deferUpgradeRebaseline(final Context app) {
+        try {
+            YecStartupScheduler.get().defer(new Runnable() {
+                @Override public void run() {
+                    try {
+                        rebaseline(app, REASON_UPGRADE);
+                        try { com.yuegchat.app.core.AppLog.d("YecDbGuard 升级首启基线已异步重建"); }
+                        catch (Throwable ignored) {}
+                    } catch (Throwable t) {
+                        try { com.yuegchat.app.core.AppLog.e("YecDbGuard.upgradeRebaseline", t); }
+                        catch (Throwable ignored) {}
+                    }
+                }
+            });
+            verdict = "升级首启宽限 · 基线异步重建中（不判篡改、不删表、不全局刷新）";
+        } catch (Throwable t) {
+            try { com.yuegchat.app.core.AppLog.e("YecDbGuard.deferUpgrade", t); }
+            catch (Throwable ignored) {}
+        }
+    }
+
+    private static void verifyAsync(final Context app) {
+        try {
+            YecStartupScheduler.get().defer(new Runnable() {
+                @Override public void run() {
+                    try { verify(app); saveSnapshot(app); } catch (Throwable ignored) {}
+                }
+            });
+        } catch (Throwable ignored) {}
+    }
+
+    /** 2.0.1：大事务复原投 IO 线程，UI 刷新回主线程；返回 -2 表示「已排期」 */
+    private static int restoreAsync(final Context c) {
+        try {
+            YecStartupScheduler.get().defer(new Runnable() {
+                @Override public void run() {
+                    try {
+                        int rows = restoreFromSnapshot(c);
+                        try { com.yuegchat.app.core.AppLog.d("YecDbGuard 异步复原 " + rows + " 行"); }
+                        catch (Throwable ignored) {}
+                    } catch (Throwable ignored) {}
+                }
+            });
+            return -2;
+        } catch (Throwable t) { return -1; }
+    }
+
     /** 合法写入后重基线：只由 YecStore.commit 系列 / 用户显式按钮调用 */
     public static synchronized void rebaseline(Context c, String reason) {
         if (c == null) return;
@@ -171,7 +228,8 @@ public final class YecDbGuard {
             // 只有可信快照复原或用户显式确认才允许重建
             if (violated(app) && !REASON_USER.equals(reason)
                     && !REASON_RESTORE.equals(reason)
-                    && !"本机合法写入".equals(reason)) {
+                    && !"本机合法写入".equals(reason)
+                    && !REASON_UPGRADE.equals(reason)) {
                 try { com.yuegchat.app.core.AppLog.e("YecDbGuard",
                         "异常态重基线已拦截：" + reason); } catch (Throwable ignored) {}
                 return;
@@ -188,7 +246,8 @@ public final class YecDbGuard {
                 out.write(sig.getBytes(UTF8)); out.close();
             } catch (Throwable ignored) {}
             verdict = "校验通过（" + reason + "）";
-            if (!"YecStore 写入".equals(reason) && !"本机合法写入".equals(reason))
+            if (!"YecStore 写入".equals(reason) && !"本机合法写入".equals(reason)
+                    && !REASON_UPGRADE.equals(reason))
                 saveSnapshot(app);
         } catch (Throwable t) {
             try { com.yuegchat.app.core.AppLog.e("YecDbGuard.rebaseline", t); }
@@ -266,10 +325,10 @@ public final class YecDbGuard {
             String action = "已拦截：异常态禁止重基线";
             if (!diff.isEmpty()) {
                 // 1.0.57：diff 已是「关键作用域」列表，避免高频写入触发误复原
-                int rows = restoreFromSnapshot(c);
-                action = rows >= 0
-                        ? "已从可信快照复原 " + rows + " 行（" + diff + "）"
-                        : "无可用可信快照，仅拦截与留痕（" + diff + "）";
+                int rows = restoreAsync(c);
+                action = rows == -2
+                        ? "已从可信快照异步复原（IO 线程，不阻塞主线程；" + diff + "）"
+                        : "复原排期失败，仅拦截与留痕（" + diff + "）";
             }
             appendHistory(c, detail, action);
             try { com.yuegchat.app.yushield.YuShield.get().scan(c); } catch (Throwable ignored) {}
@@ -540,7 +599,8 @@ public final class YecDbGuard {
     public static String status() {
         return "YEC 本地库完整性校验 · " + TABLES.length + " 表 + " + STORES.length
                 + " 份本地存储 · Keystore 主密钥 HMAC-SHA256 · 双锚防删基线"
-                + " · YecStore 写入自动重基线 · 可信快照立即复原 / 异常态拦截 / 20 条追溯历史"
+                + " · YecStore 写入自动重基线 · 可信快照异步复原(IO 线程) / 异常态拦截 / 20 条追溯历史"
+                + " · 升级首启宽限（合法变更重基线，不判篡改不删表）"
                 + " · YU盾 报告联动";
     }
 
@@ -550,7 +610,7 @@ public final class YecDbGuard {
                 && !hmac("unit-key", "payload").isEmpty()
                 && hmac("unit-key", "payload").equals(hmac("unit-key", "payload"))
                 && !hmac("other-key", "payload").equals(hmac("unit-key", "payload"))
-                && status().contains("可信快照立即复原")
+                && status().contains("可信快照异步复原")
                 && status().contains("追溯历史")
                 && REASON_USER.equals("用户确认重基线")
                 && isVolatile("db.table.messages") && !isVolatile("db.table.users")

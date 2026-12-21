@@ -34,6 +34,14 @@ public final class YecRuntime {
         YecMetrics.get().resetRun();   // 历史累计失败不应阻塞本次就绪
         // 1.0.40：ready 不再提前置 true（分析文档高优先级第 2 条）。
         // 旧版即使后续组件初始化失败也返回 ready=true，上层以为全就绪，实际断链。
+        // 2.0.1：首启分期调度器必须第一个装，后面组件（YecDbGuard / KeyVault）
+        // 才能读到「版本变更首启」标记，走宽限路径而不是主线程大事务。
+        init("YecStartupScheduler", new Runnable() { @Override public void run() {
+            YecStartupScheduler.init(app);
+            if (!YecStartupScheduler.selfTest())
+                guarded("YecRuntime.YecStartupScheduler.contract",
+                        new IllegalStateException("首启分期调度器契约异常"));
+        } });
         init("YecMetrics", new Runnable() { @Override public void run() {
             YecMetrics.get().init(app);
         } });
@@ -105,11 +113,17 @@ public final class YecRuntime {
             if (!com.yuegchat.app.yushield.YuShield.selfTest())
                 guarded("YU盾 自检未通过", new IllegalStateException("YU盾 自检未通过"));
         } });
+        // 2.0.1：YU盾 报告纳入首启分期结论（两系统联动的第 22 组件收口）
+        init("YecStartupReport", new Runnable() { @Override public void run() {
+            if (!YecStartupScheduler.get().status().contains("startup-scheduler"))
+                guarded("YecRuntime.YecStartupReport.contract",
+                        new IllegalStateException("首启分期状态异常"));
+        } });
         // 全部组件成功后才标记就绪（与"是否跑过自检"解耦，评审 P0-3）
         // installed 严格由成功组件数累加，足以证明全量就绪；去掉历史指标残留造成的误判
-        ready = installed >= 21;
+        ready = installed >= 22;
         try { com.yuegchat.app.core.AppLog.d("YEC " + Yec.VERSION + " runtime installed "
-                + installed + "/21 组件 · ready=" + ready); } catch (Throwable ignored) {}
+                + installed + "/22 组件 · ready=" + ready); } catch (Throwable ignored) {}
         // 1.0.40：生产环境轻量自检放后台线程，不阻塞主线程；失败写日志 + 埋点
         try {
             new Thread(new Runnable() { @Override public void run() {
@@ -126,7 +140,7 @@ public final class YecRuntime {
         try {
             return YecConstants.consistent()
                     && YecTopic.duplicateCheck().isEmpty()
-                    && installed >= 21
+                    && installed >= 22
                     && YecReplayWindow.get().status().contains("持久化已启用")
                     && YecCrypto.nearSeqStatus().contains("持久化已启用")
                     && YecMedia.selfTest() && YecSend.selfTest()
@@ -158,7 +172,7 @@ public final class YecRuntime {
     public int installedCount() { return installed; }
     /** 组件安装明细：成功数 + 失败名单（自检页/状态矩阵可观测） */
     public String installDetail() {
-        return "YEC 运行时安装 " + installed + "/21 组件 · ready=" + ready
+        return "YEC 运行时安装 " + installed + "/22 组件 · ready=" + ready
                 + (failed.isEmpty() ? " · 无失败组件" : " · 失败组件 " + failed.toString());
     }
     public String failedComponents() {

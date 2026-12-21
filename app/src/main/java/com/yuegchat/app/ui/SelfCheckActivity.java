@@ -38,7 +38,7 @@ public class SelfCheckActivity extends BaseActivity {
         run();
         box.addView(UiKit.primaryButton(SelfCheckActivity.this, "复制自检报告", new View.OnClickListener() {
             @Override public void onClick(View v) {
-                StringBuilder sb = new StringBuilder("YUegChat 架构自检 · 2.0.0\n\n");
+                StringBuilder sb = new StringBuilder("YUegChat 架构自检 · 2.0.1\n\n");
                 for (String l : lines) sb.append(l).append('\n');
                 UiKit.copy(SelfCheckActivity.this, "自检报告", sb.toString());
             }
@@ -881,6 +881,28 @@ public class SelfCheckActivity extends BaseActivity {
                     "YEC 加密内核 / YU盾 环境防护 / Rust 原生核心 全部迁移至新主线 · "
                     + com.yuegchat.app.yec.Yec.VERSION + " · "
                     + com.yuegchat.app.yushield.YuShield.VERSION);
+        }});
+        safe("yec-201-firstlaunch", new Runnable() { @Override public void run() {
+            com.yuegchat.app.yec.YecStartupScheduler sh =
+                    com.yuegchat.app.yec.YecStartupScheduler.get();
+            check("版本首启分期与主线程大事务剥离（装新版过一会退出的根治）",
+                    com.yuegchat.app.yec.YecStartupScheduler.selfTest()
+                    && com.yuegchat.app.yec.YecDbGuard.selfTest()
+                    && com.yuegchat.app.core.YecExitContract.selfTest(),
+                    sh.status() + " · 升级首启本地库按合法变更异步重基线，不判篡改/不删表/不全局刷新"
+                    + " · 可信快照复原与 14 表基线计算均投 IO 线程"
+                    + " · 看门狗前置于 YEC 组件初始化 · Keystore 密钥后台预热");
+        }});
+        safe("yec-201-systems", new Runnable() { @Override public void run() {
+            check("2.0.1 两系统联动与组件齐备",
+                    com.yuegchat.app.yec.Yec.VERSION.equals("YEC/2.0.1")
+                    && com.yuegchat.app.yushield.YuShield.VERSION.equals("YUS/2.0.1")
+                    && com.yuegchat.app.yec.YecRuntime.get().installDetail()
+                            .contains("/22 组件"),
+                    com.yuegchat.app.yec.Yec.VERSION + " · "
+                    + com.yuegchat.app.yushield.YuShield.VERSION + " · "
+                    + com.yuegchat.app.yec.YecRuntime.get().installDetail()
+                    + " · YU盾 报告含首启分期与本地库校验联动");
         }});
         safe("crashlog", new Runnable() { @Override public void run() {
             boolean exists = new java.io.File(getFilesDir(), com.yuegchat.app.core.CrashLog.FILE).exists();

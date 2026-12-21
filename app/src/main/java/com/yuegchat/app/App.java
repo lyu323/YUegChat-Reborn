@@ -26,10 +26,20 @@ public class App extends Application {
         try { com.yuegchat.app.core.YecPlatformCompat.install(this); } catch (Throwable ignored) {}
         // 1.0.57：退出防护统一治理层（前台轨迹 / 回收压力 / 守卫再武装）
         try { com.yuegchat.app.core.YecExitGuard.install(this); } catch (Throwable ignored) {}
+        // 2.0.1：看门狗必须装在 YEC 组件初始化之前。旧版顺序反了，
+        // YEC 21 组件（含首次 Keystore 生成 / DB 基线）这段最重的窗口完全没被保护。
+        try { com.yuegchat.app.core.StartupGuard.install(this); } catch (Throwable ignored) {}
+        // 2.0.1：Keystore RSA-2048 首次生成投 IO 线程预热，YecRuntime 到该组件时命中缓存
+        try {
+            com.yuegchat.app.core.AppExecutors.io(new Runnable() {
+                @Override public void run() {
+                    try { com.yuegchat.app.yec.YecKeyVault.master(App.this); }
+                    catch (Throwable ignored) {}
+                }
+            });
+        } catch (Throwable ignored) {}
         // 1.0.35：YEC 全局运行态最早安装（总线/帧调度/不退出契约）
         try { com.yuegchat.app.yec.Yec.get().install(this); } catch (Throwable ignored) {}
-        // 1.0.23：最早装启动守卫（看门狗 / 安全模式判定），后续初始化按「必需 → 可延迟」分级
-        try { com.yuegchat.app.core.StartupGuard.install(this); } catch (Throwable ignored) {}
         try { installCrashHandler(); } catch (Throwable ignored) {}
         // 1.0.22：主线程 Looper 守卫，点击/刷新回调抛异常不再导致进程被杀
         try { com.yuegchat.app.core.MainLooperGuard.install(this); } catch (Throwable ignored) {}
@@ -43,21 +53,41 @@ public class App extends Application {
         try { com.yuegchat.app.core.Identity.ensureStable(this); }
         catch (Throwable t) { com.yuegchat.app.core.AppLog.e("ensureStable", t); }
         try { installUiHooks(); } catch (Throwable ignored) {}
-        // 可选重活一律延后到首屏之后：局域网 / 蓝牙 / Rust 版本探测
+        // 2.0.1：可选重活按「版本变更首启」分期 + 全部投 IO 线程。
+        // 旧版 mainDelayed 的 Runnable 本身跑在主线程，首启时 TransportHub 绑端口 /
+        // 上线握手 / 自动共享与 ART dexopt、权限弹窗叠加 → 主线程长阻塞 →
+        // 系统启动超时回收进程，正是「装完新版本打开，过一会退出，再开就好」。
+        final com.yuegchat.app.yec.YecStartupScheduler sched =
+                com.yuegchat.app.yec.YecStartupScheduler.get();
+        long delay = sched.firstLaunch() ? sched.delayMs()
+                : (com.yuegchat.app.core.StartupGuard.degraded() ? 4000L : sched.delayMs());
         com.yuegchat.app.core.AppExecutors.mainDelayed(new Runnable() {
             @Override public void run() {
                 try { com.yuegchat.app.core.AppLog.d("RustCore " + com.yuegchat.app.core.RustCore.version()); }
                 catch (Throwable ignored) {}
                 if (com.yuegchat.app.core.StartupGuard.safeMode()) return;   // 安全模式先保主界面
-                try { com.yuegchat.app.net.TransportHub.init(App.this); } catch (Throwable ignored) {}
-                // 1.0.51：启动后向在线对端索要离线期间消息 + 统一补投自身台账
-                try { com.yuegchat.app.yec.MessageReliability.sync(App.this, ""); }
-                catch (Throwable ignored) {}
-                // 1.0.55：设备环境共享全自动，无需手动点「共享」
-                try { com.yuegchat.app.yec.YecDeviceShare.installAuto(App.this); }
-                catch (Throwable ignored) {}
+                // 第一批：传输层（内部已自带 IO 线程）
+                sched.defer(new Runnable() {
+                    @Override public void run() {
+                        try { com.yuegchat.app.net.TransportHub.init(App.this); }
+                        catch (Throwable ignored) {}
+                    }
+                });
+                // 第二批：上线同步与自动共享错开，避免首启同帧扎堆
+                com.yuegchat.app.core.AppExecutors.mainDelayed(new Runnable() {
+                    @Override public void run() {
+                        sched.defer(new Runnable() {
+                            @Override public void run() {
+                                try { com.yuegchat.app.yec.MessageReliability.sync(App.this, ""); }
+                                catch (Throwable ignored) {}
+                                try { com.yuegchat.app.yec.YecDeviceShare.installAuto(App.this); }
+                                catch (Throwable ignored) {}
+                            }
+                        });
+                    }
+                }, sched.firstLaunch() ? sched.phaseTwoDelayMs() : 0L);
             }
-        }, com.yuegchat.app.core.StartupGuard.degraded() ? 4000L : 1800L);
+        }, delay);
     }
 
     @Override
