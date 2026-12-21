@@ -47,7 +47,11 @@ public final class VoipAudioEngine {
     private static final int SAMPLE_RATE = 16000;
     private static final int FRAME_MS = 20;
     private static final int FRAME_BYTES = SAMPLE_RATE * FRAME_MS / 1000 * 2;   // 640
-    private static final int JITTER_TARGET = 3;      // 60ms 目标缓冲
+    /** 2.0.4：自适应抖动目标（旧版恒定 3 帧=60ms，欠帧后长期 PLC → 「没有声音」） */
+    private volatile int jitterTarget = 4;
+    public static final int JITTER_TARGET = 4;   // 兼容契约：默认抖动目标
+    public static final int JITTER_MIN = 3, JITTER_ADAPT_MAX = 10;
+    public static final int SOCKET_RCVBUF = 262144;
     private static final int JITTER_MAX = 32;        // 160ms 上限，超出丢弃最旧帧
     private static final int REORDER_WINDOW = 64;    // 乱序到达滑动窗口
     private static final byte[] MAGIC = {'Y', 'V'};
@@ -112,6 +116,7 @@ public final class VoipAudioEngine {
     private volatile boolean swAecOn = false, swNsOn = false, swAgcOn = false;
     private volatile long echoSuppressed = 0;
     /** 2.0.3：噪声门增益平滑状态（消除抽气/断续）与残余回声 NLP 计数 */
+    private volatile int plcStreak = 0, playedStreak = 0;
     private volatile float nsSmoothed = 1f;
     private volatile long nlpFrames = 0;
     /** 2.0.3：高通截止提高与双讲检测阈值（契约常量，自检可验） */
@@ -123,7 +128,7 @@ public final class VoipAudioEngine {
         return "音频 " + (running ? "运行中" : "未启动")
                 + " · 发 " + framesSent + " / 收 " + framesRecv
                 + " / 拒绝 " + framesRejected + " 帧"
-                + " · 抖动缓冲 " + jitterDepth() + " / PLC " + plcFrames
+                + " · 抖动 " + jitterDepth() + "/" + jitterTarget + " / PLC " + plcFrames
                 + " / 迟到 " + lateFrames
                 + " · 输出 " + routeLabel
                 + " · AEC " + (aecOn ? "平台" : (swAecOn ? "软件NLMS" : (platformFx ? "平台内置" : "平台未提供")))
@@ -238,6 +243,7 @@ public final class VoipAudioEngine {
     public static String statusOf() {
         return "YEC 加密音频面 · 四档降噪(标准/安静/强降噪/深度抑噪) · 平台AEC+软件NLMS"
                 + " · 残余回声NLP与双讲检测 · 高通去直流 · 噪声门平滑 · 软件AGC与软限幅"
+                + " · 自适应抖动缓冲 + 播放节奏去双重等待(没有声音根治)"
                 + " · UDP " + VoipSignaling.AUDIO_PORT + " 直连";
     }
 
@@ -278,6 +284,7 @@ public final class VoipAudioEngine {
         sendSeq = 0; lastRecvSeq = -1; lastError = "";
         framesSent = 0; framesRecv = 0; framesRejected = 0;
         plcFrames = 0; lateFrames = 0; playedSeq = -1; playReady = false;
+        jitterTarget = JITTER_MIN; plcStreak = 0; playedStreak = 0;
         hpX = 0f; hpY = 0f; capHpX = capHpY = playHpX = playHpY = 0f;
         noiseFloor = 40f; agcGain = 1f; echoSuppressed = 0; aecFrames = 0;
         nsSmoothed = 1f; nlpFrames = 0;
@@ -300,6 +307,7 @@ public final class VoipAudioEngine {
         ds.setReuseAddress(true);
         ds.bind(new InetSocketAddress(VoipSignaling.AUDIO_PORT));
         ds.setSoTimeout(500);
+        try { ds.setReceiveBufferSize(SOCKET_RCVBUF); } catch (Throwable ignored) {}
         socket = ds;
 
         AudioManager am = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
@@ -434,28 +442,44 @@ public final class VoipAudioEngine {
                 while (running) {
                     byte[] pcm = dequeue();
                     if (pcm == null) {
-                        // PLC：丢包/抖动时用上一帧衰减重复，避免「一卡一卡」
+                        // 2.0.4 确定性根因修复：旧版这里在 AudioTrack.write 之后又
+                        // sleep(FRAME_MS)，write 本身按采样率阻塞消费，二者叠加使
+                        // 播放线程每帧实际耗时 >20ms，播放慢于实时 → jitter 持续被
+                        // 抽空 → 一直 PLC 衰减重复，真机表现「没有声音 / PLC 294」。
+                        // 现在节奏完全交给 AudioTrack.write 阻塞，绝不再叠 sleep。
+                        plcStreak++; playedStreak = 0;
+                        // PLC：丢包/抖动时用上一帧衰减重复 + 舒适噪声，避免「一卡一卡」
                         if (prev != null) {
                             pcm = prev.clone();
+                            float att = plcStreak > 10 ? 0.18f : 0.65f;
                             for (int i = 0; i < pcm.length; i += 2) {
                                 int v = (short) ((pcm[i] & 0xFF) | (pcm[i + 1] << 8));
-                                v = (int) (v * 0.65f);
+                                v = (int) (v * att);
                                 pcm[i] = (byte) (v & 0xFF); pcm[i + 1] = (byte) (v >> 8);
                             }
                             plcFrames++;
                         } else pcm = new byte[FRAME_BYTES];
+                        // 连续欠帧超过阈值：重新预缓冲并抬高抖动目标，主动收敛
+                        if (plcStreak > 12 && jitterTarget < JITTER_ADAPT_MAX) {
+                            jitterTarget++;
+                            playReady = false;
+                            plcStreak = 0;
+                        }
                     } else {
                         enhancePlayback(pcm);
                         prev = pcm;
+                        plcStreak = 0; playedStreak++;
+                        // 稳定出帧一段时间后缓慢回落目标，降低时延
+                        if (playedStreak > 250 && jitterTarget > JITTER_MIN) {
+                            jitterTarget--; playedStreak = 0;
+                        }
                     }
-                    // 1.0.49：播放帧作为回声参考信号喂给 NLMS，
-                    // 采集侧据此把「扬声器漏回麦克风的对端语音」减掉。
+                    // 播放帧作为回声参考信号喂给 NLMS
                     echoCancel.offer(pcm);
                     try {
                         AudioTrack at = track;
                         if (at != null) at.write(pcm, 0, pcm.length);
                     } catch (Throwable ignored) {}
-                    try { Thread.sleep(FRAME_MS); } catch (Throwable ignored) {}
                 }
             }
         }, "voip-play");
@@ -472,7 +496,7 @@ public final class VoipAudioEngine {
             while (jitter.size() > JITTER_MAX) {
                 jitter.remove(0); lateFrames++; playReady = true;
             }
-            if (jitter.size() >= JITTER_TARGET) playReady = true;
+            if (jitter.size() >= jitterTarget) playReady = true;
         }
     }
 
@@ -708,7 +732,9 @@ public final class VoipAudioEngine {
                 && CAPTURE_HP_ALPHA < 0.962f && DOUBLE_TALK_RATIO > 1f
                 && statusOf().contains("双讲检测")
                 && AEC_WARMUP_FRAMES > 0
-                && FRAME_BYTES == 640 && JITTER_TARGET > 0;
+                && FRAME_BYTES == 640 && JITTER_MIN > 0
+                && JITTER_ADAPT_MAX > JITTER_MIN && SOCKET_RCVBUF >= 65536
+                && !"".equals(statusOf());
     }
 
     public synchronized void stop() {

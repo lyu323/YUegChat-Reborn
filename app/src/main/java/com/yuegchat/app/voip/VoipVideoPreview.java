@@ -24,12 +24,18 @@ public final class VoipVideoPreview {
 
     private final FrameLayout root;
     private final SurfaceView local;
+    /** 2.0.4：H.264 硬件解码输出面（全屏铺底，与 JPEG 帧 ImageView 二选一） */
+    private final SurfaceView remoteSurface;
     private final ImageView remote;
     private final TextView waiting, hint;
 
     public VoipVideoPreview(Context c, int heightPx) {
         root = new FrameLayout(c);
         root.setBackground(UiKit.round(0xFF080B14, 0, c));
+
+        remoteSurface = new SurfaceView(c);
+        remoteSurface.setVisibility(android.view.View.GONE);
+        root.addView(remoteSurface, new FrameLayout.LayoutParams(-1, heightPx));
 
         remote = new ImageView(c);
         remote.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -62,6 +68,8 @@ public final class VoipVideoPreview {
     public void setFullscreen(boolean on) {
         if (!on) return;
         try {
+            FrameLayout.LayoutParams sp = (FrameLayout.LayoutParams) remoteSurface.getLayoutParams();
+            sp.height = -1; remoteSurface.setLayoutParams(sp);
             FrameLayout.LayoutParams rp = (FrameLayout.LayoutParams) remote.getLayoutParams();
             rp.height = -1; remote.setLayoutParams(rp);
             FrameLayout.LayoutParams wp = (FrameLayout.LayoutParams) waiting.getLayoutParams();
@@ -72,6 +80,25 @@ public final class VoipVideoPreview {
 
     public FrameLayout view() { return root; }
     public SurfaceHolder holder() { return local.getHolder(); }
+
+    /** 2.0.4：对端 H.264 解码 Surface（可能为 null，Surface 尚未创建） */
+    public android.view.Surface remoteSurface() {
+        try {
+            SurfaceHolder h = remoteSurface.getHolder();
+            return h == null ? null : h.getSurface();
+        } catch (Throwable t) { return null; }
+    }
+
+    public SurfaceHolder remoteHolder() { return remoteSurface.getHolder(); }
+
+    /** 2.0.4：编码链路切换时，显示对应画面载体 */
+    public void setH264Mode(boolean on) {
+        try {
+            remoteSurface.setVisibility(on ? android.view.View.VISIBLE : android.view.View.GONE);
+            remote.setVisibility(on ? android.view.View.GONE : android.view.View.VISIBLE);
+            if (on) waiting.setVisibility(android.view.View.GONE);
+        } catch (Throwable ignored) {}
+    }
 
     /** 对端解密帧到达（已由引擎 post 到主线程） */
     public void onRemoteFrame(Bitmap b) {

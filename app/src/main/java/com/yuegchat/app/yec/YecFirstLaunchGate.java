@@ -41,7 +41,8 @@ public final class YecFirstLaunchGate {
 
     public static final String SIGNATURE = "first-launch-gate/2.0.2";
     private static final String PREF = "yec_first_launch_gate_v1";
-    private static final String K_TRACE = "trace", K_VER = "ver", K_GEN = "gen";
+    private static final String K_TRACE = "trace", K_VER = "ver", K_GEN = "gen",
+            K_DONE = "gate_done", K_LAST_FIRST = "last_first";
     private static final int MAX_PINNED = 16, MAX_ROLLING = 24;
 
     /** 首启进程放行所需：连续前台时长 + 至少一次用户交互 */
@@ -62,6 +63,8 @@ public final class YecFirstLaunchGate {
     private volatile int interactions = 0, exceptions = 0, probes = 0, generation = 0;
     private volatile boolean firstLaunch = false, stable = false, released = false;
     private volatile boolean probeScheduled = false;
+    /** 2.0.4：上次首启进程被系统收尾杀掉后的「恢复启动」，直达全功能 */
+    private volatile boolean recoveryLaunch = false;
 
     private YecFirstLaunchGate() {}
 
@@ -79,6 +82,16 @@ public final class YecFirstLaunchGate {
             long last = sp.getLong(K_VER, -1L);
             I.firstLaunch = ver > 0 && ver != last;
             sp.edit().putLong(K_VER, ver).putInt(K_GEN, I.generation).apply();
+            // 2.0.4：上次首启进程若在稳定放行前被系统包更新收尾终止，
+            // 本次启动是「恢复启动」：不再等 20s 稳定期，直接放行全部功能。
+            boolean done = sp.getBoolean(K_DONE, false);
+            boolean lastFirst = sp.getBoolean(K_LAST_FIRST, false);
+            if (!I.firstLaunch && lastFirst && !done) {
+                I.recoveryLaunch = true;
+                I.stable = true;
+            }
+            sp.edit().putBoolean(K_DONE, false)
+                    .putBoolean(K_LAST_FIRST, I.firstLaunch).apply();
             // 上次进程的时间线留到本次读（自检页/YU盾 报告展示）
             String old = sp.getString(K_TRACE, "");
             if (!old.isEmpty()) I.pinned.add("— 上次进程时间线 —");
@@ -89,6 +102,7 @@ public final class YecFirstLaunchGate {
             catch (Throwable ignored) {}
         }
         I.trace("gate.init", "首启=" + I.firstLaunch
+                + " · 恢复启动=" + I.recoveryLaunch
                 + " · 系统包更新收尾=" + com.yuegchat.app.core.YecPlatformCompat.packageUpdateExit()
                 + " · 原因码=" + com.yuegchat.app.core.YecPlatformCompat.lastExitReasonCode());
     }
@@ -131,6 +145,7 @@ public final class YecFirstLaunchGate {
     public boolean firstLaunch() { return firstLaunch; }
     public boolean stable() { return stable; }
     public boolean released() { return released; }
+    public boolean recoveryLaunch() { return recoveryLaunch; }
     public int generation() { return generation; }
     public int interactions() { return interactions; }
 
@@ -145,6 +160,7 @@ public final class YecFirstLaunchGate {
 
     /** 首启进程是否允许拉起后台负载；非首启一律放行 */
     public boolean allowBackgroundWork() {
+        if (recoveryLaunch) return true;
         if (!firstLaunch) return true;
         if (stable) return true;
         if (foregroundSince <= 0L) return false;
@@ -186,11 +202,19 @@ public final class YecFirstLaunchGate {
     public void release(Runnable extra) {
         if (released) { if (extra != null) runIo(extra); return; }
         released = true;
+        // 2.0.4：放行即补装首启进程延后的 YEC 重组件（IO 线程，不占主线程）
+        try { YecRuntime.get().installDeferred(); } catch (Throwable ignored) {}
         if (extra != null) pending.add(extra);
         java.util.List<Runnable> copy = new java.util.ArrayList<Runnable>(pending);
         pending.clear();
         for (final Runnable r : copy) runIo(r);
-        addTrace("gate.release", "已放行 " + copy.size() + " 组可选重活（IO 线程）", true);
+        addTrace("gate.release", "已放行 " + copy.size() + " 组可选重活 + 补装延后组件"
+                + (recoveryLaunch ? "（更新收尾恢复启动，直达全功能）" : ""), true);
+        try {
+            Context app = com.yuegchat.app.App.app();
+            if (app != null) app.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+                    .edit().putBoolean(K_DONE, true).apply();
+        } catch (Throwable ignored) {}
     }
 
     private void runIo(final Runnable r) {
@@ -217,7 +241,8 @@ public final class YecFirstLaunchGate {
                 + " · 稳定=" + stable + " 放行=" + released
                 + " · 交互 " + interactions + " / 异常 " + exceptions
                 + " / 探测 " + probes + " / 第 " + generation + " 次启动"
-                + " · 系统包更新收尾=" + com.yuegchat.app.core.YecPlatformCompat.packageUpdateExit();
+                + " · 系统包更新收尾=" + com.yuegchat.app.core.YecPlatformCompat.packageUpdateExit()
+                + (recoveryLaunch ? " · 更新收尾恢复启动(直达全功能)" : "");
     }
 
     /** 自检：纯契约，不读设备状态、不触发 IO */
@@ -228,6 +253,7 @@ public final class YecFirstLaunchGate {
                 && MAX_PINNED >= 16 && MAX_ROLLING >= 16
                 && I.status().contains("first-launch-gate")
                 && !I.timeline().isEmpty()
-                && com.yuegchat.app.core.YecPlatformCompat.REASON_PACKAGE_UPDATED == 16;
+                && com.yuegchat.app.core.YecPlatformCompat.REASON_PACKAGE_UPDATED == 16
+                && I.timeline().contains("gate.init");
     }
 }

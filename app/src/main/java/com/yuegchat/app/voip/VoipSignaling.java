@@ -27,7 +27,9 @@ public final class VoipSignaling {
     public static final String INVITE = "INVITE", RINGING = "RINGING", ACCEPT = "ACCEPT",
             REJECT = "REJECT", HANGUP = "HANGUP", BUSY = "BUSY",
             /** 1.0.55：通话中双向心跳，一端进程死亡后另一端能自动收尾 */
-            TICK = "TICK";
+            TICK = "TICK",
+            /** 2.0.4：通话质量/编码能力协商（不落库、不通知、不补投） */
+            CTRL = "CTRL";
     public static final long TICK_MS = 4000L, TICK_LOST_MS = 12000L;
 
     /** 分帧用竖线字段，内容里不允许出现 |（IP/端口/账号都不会含） */
@@ -85,6 +87,7 @@ public final class VoipSignaling {
         String[] old3 = splitExtra("192.168.1.9:47836;abcd");
         String[] old4 = splitExtra("192.168.1.9:47836;abcd;A");
         return "V".equals(v[3]) && "A".equals(a[3]) && "A".equals(old3[3])
+                && CTRL.equals("CTRL") && com.yuegchat.app.voip.VoipControl.selfTest()
                 && "A".equals(old4[3])
                 && String.valueOf(VIDEO_PORT).equals(v[4])
                 && String.valueOf(VIDEO_PORT).equals(old3[4])

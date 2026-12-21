@@ -10,6 +10,7 @@ import android.os.HandlerThread;
 import android.os.SystemClock;
 
 import com.yuegchat.app.core.AppLog;
+import com.yuegchat.app.yec.YecH264Codec;
 
 import java.io.ByteArrayOutputStream;
 import java.net.DatagramPacket;
@@ -97,6 +98,14 @@ public final class VoipVideoEngine {
     private volatile String lastError = "";
 
     /** 2.0.3 画质状态与自适应统计 */
+    /** 2.0.4：编码链路（JPEG 逐帧 / H264 硬件），由 VoipControl 控制面协商 */
+    private volatile int codec = VoipControl.CODEC_JPEG;
+    private YecH264Codec.Encoder h264Encoder;
+    private YecH264Codec.Decoder h264Decoder;
+    private YecH264Codec.Reassembler reassembler;
+    private android.view.Surface remoteSurface;
+    private volatile long h264FramesOut = 0, h264FramesIn = 0;
+    private volatile long h264FrameId = 0;
     private volatile int quality = QUALITY_HD;
     private volatile int autoLevel = QUALITY_HD;
     private volatile int oversize = 0, goodStreak = 0;
@@ -113,7 +122,9 @@ public final class VoipVideoEngine {
         sendSeq = 0; lastRecvSeq = -1; seenWindow = new boolean[REORDER_WINDOW];
         running = true; enabled = true; networkOn = false;
         oversize = 0; goodStreak = 0; avgFrameBytes = 0L;
+        h264FramesOut = 0; h264FramesIn = 0; h264FrameId = 0;
         openCamera(c);
+        initH264IfNeeded();
         if (sessionKey != null && !sessionKey.isEmpty() && peerIp != null && !peerIp.isEmpty())
             attachNetwork(sessionKey, peerIp, port);
     }
@@ -122,15 +133,21 @@ public final class VoipVideoEngine {
     public synchronized void attachNetwork(String sessionKey, String peerIp, int port) throws Exception {
         if (!running || networkOn || sessionKey == null || sessionKey.isEmpty()
                 || peerIp == null || peerIp.isEmpty()) return;
+        h264SessionKey = sessionKey;
         byte[] k = com.yuegchat.app.yec.YecCipher.derive(
                 sessionKey, SALT, "voip-video", 0, "voip-video-session");
         keySpec = new SecretKeySpec(k, "AES");
+        try { reassembler = new YecH264Codec.Reassembler(sessionKey); }
+        catch (Throwable ignored) {}
+        initH264IfNeeded();
         remote = InetAddress.getByName(peerIp);
         remotePort = port > 0 ? port : VoipSignaling.VIDEO_PORT;
         DatagramSocket ds = new DatagramSocket(null);
         ds.setReuseAddress(true);
         ds.bind(new InetSocketAddress(VoipSignaling.VIDEO_PORT));
         ds.setSoTimeout(500);
+        try { ds.setReceiveBufferSize(VoipAudioEngine.SOCKET_RCVBUF); }
+        catch (Throwable ignored) {}
         socket = ds;
         networkOn = true;
         recvThread = new Thread(new Runnable() {
@@ -142,6 +159,9 @@ public final class VoipVideoEngine {
                         if (s == null) break;
                         DatagramPacket p = new DatagramPacket(buf, buf.length);
                         s.receive(p);
+                        // 2.0.4：H264 加密分片走独立组装/渲染路径，不进 Bitmap 队列
+                        if (codec == VoipControl.CODEC_H264
+                                && acceptH264(p.getData(), p.getLength())) continue;
                         Bitmap b = openFrame(p.getData(), p.getLength());
                         if (b == null) { framesRejected++; continue; }
                         framesRecv++;
@@ -315,13 +335,28 @@ public final class VoipVideoEngine {
         return out;
     }
 
-    /** NV21 →（域内旋转）→ 单次 JPEG → AES-256-GCM → UDP（编码线程） */
+    /** NV21 →（域内旋转）→ H264 或单次 JPEG → AES-256-GCM → UDP（编码线程） */
     private void sendNv21(byte[] nv21, Camera.Size s, int rotation, int t) {
         if (nv21 == null || s == null) return;
         try {
             int w = s.width, h = s.height;
             byte[] src = rotateNv21(nv21, w, h, rotation);
-            if (((rotation / 90) & 1) == 1) { int tmp = w; w = h; h = tmp; }
+            int rot = ((rotation / 90) & 1) == 1 ? 1 : 0;
+            // 2.0.4：H264 链路——硬件编码出 NAL，分片独立 GCM 认证后逐片发送
+            if (codec == VoipControl.CODEC_H264 && h264Encoder != null) {
+                java.util.List<byte[]> nals = h264Encoder.encode(src);
+                DatagramSocket ds0 = socket;
+                if (ds0 != null && remote != null) for (byte[] nal : nals) {
+                    byte[][] frags = YecH264Codec.seal(sessionKeyOf(), ++h264FrameId, nal);
+                    for (byte[] frag : frags) {
+                        ds0.send(new DatagramPacket(frag, frag.length, remote, remotePort));
+                        framesSent++;
+                    }
+                    h264FramesOut++;
+                }
+                return;
+            }
+            if (rot == 1) { int tmp = w; w = h; h = tmp; }
             int q = JPEG_Q[t];
             ByteArrayOutputStream bos = new ByteArrayOutputStream();
             YuvImage yuv = new YuvImage(src, ImageFormat.NV21, w, h, null);
@@ -370,11 +405,83 @@ public final class VoipVideoEngine {
 
     public int quality() { return quality; }
 
+    /** 2.0.4：会话密钥（H264 分片密封用，与 attachNetwork 同源） */
+    private volatile String h264SessionKey = "";
+    private String sessionKeyOf() { return h264SessionKey; }
+
+    private void initH264IfNeeded() {
+        if (codec != VoipControl.CODEC_H264 || !YecH264Codec.available()) return;
+        try {
+            if (h264Encoder == null) h264Encoder = new YecH264Codec.Encoder();
+            Camera.Size sz = camera == null ? null : camera.getParameters().getPreviewSize();
+            int w = sz == null ? 640 : sz.width, h = sz == null ? 480 : sz.height;
+            if (!h264Encoder.start(w, h, 15, 900000)) h264Encoder = null;
+            if (h264Decoder == null) h264Decoder = new YecH264Codec.Decoder();
+            if (remoteSurface != null && remoteSurface.isValid())
+                h264Decoder.start(w, h, remoteSurface);
+        } catch (Throwable t) { lastError = "H264:" + t.getClass().getSimpleName(); }
+    }
+
+    /** 由通话页把对端全屏 SurfaceView 的 Surface 交给 H264 解码器 */
+    public synchronized void setRemoteSurface(android.view.Surface sf) {
+        remoteSurface = sf;
+        if (codec == VoipControl.CODEC_H264 && h264Decoder != null && sf != null
+                && sf.isValid()) {
+            try {
+                Camera.Size sz = camera == null ? null : camera.getParameters().getPreviewSize();
+                h264Decoder.start(sz == null ? 640 : sz.width,
+                        sz == null ? 480 : sz.height, sf);
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    /** H264 分片接收：认证重组 → 喂硬件解码器 → 渲染到对端 Surface */
+    private boolean acceptH264(byte[] data, int len) {
+        if (reassembler == null || len < YecH264Codec.HEADER + 16 + 1
+                || data[0] != 'Y' || data[1] != 'H') return false;
+        try {
+            byte[] nal = reassembler.accept(data, len);
+            if (nal != null && h264Decoder != null) {
+                h264Decoder.feed(nal);
+                h264FramesIn++;
+                framesRecv++;
+                lastFrameAt = System.currentTimeMillis();
+            }
+        } catch (Throwable ignored) {}
+        return true;
+    }
+
+    public int codec() { return codec; }
+    public void setCodec(int c) {
+        int next = c == VoipControl.CODEC_H264 && YecH264Codec.available()
+                ? VoipControl.CODEC_H264 : VoipControl.CODEC_JPEG;
+        if (next == codec) return;
+        codec = next;
+        if (next == VoipControl.CODEC_H264) initH264IfNeeded();
+        else {
+            try { if (h264Decoder != null) h264Decoder.release(); } catch (Throwable ignored) {}
+            try { if (h264Encoder != null) h264Encoder.release(); } catch (Throwable ignored) {}
+            h264Decoder = null; h264Encoder = null;
+        }
+    }
+
+    /** 2.0.4：对端协商期望的画质档（控制面驱动，不再各自为政） */
+    public synchronized void setQuality(int q) {
+        if (q < QUALITY_SMOOTH || q > QUALITY_AUTO || q == quality) return;
+        quality = q;
+        if (quality == QUALITY_AUTO) autoLevel = QUALITY_HD;
+        applyQualityCamera();
+        if (codec == VoipControl.CODEC_H264) initH264IfNeeded();
+    }
+
     /** 2.0.3：通话页顶部按钮循环切档；改变采集尺寸时只重启采集面，网络面不动 */
     public synchronized String cycleQuality() {
         quality = (quality + 1) % qualityCount();
         if (quality == QUALITY_AUTO) autoLevel = QUALITY_HD;
         applyQualityCamera();
+        if (codec == VoipControl.CODEC_H264) initH264IfNeeded();
+        // 2.0.4：本机切档同时通知对端「请按此档发给我」，解决「我看别人模糊」
+        try { VoipManager.get().publishControl(null); } catch (Throwable ignored) {}
         return qualityName(quality);
     }
 
@@ -499,6 +606,8 @@ public final class VoipVideoEngine {
 
     public String status() {
         return "视频 " + (running ? (enabled ? "采集中" : "画面已关闭") : "未启动")
+                + " · " + VoipControl.codecName(codec)
+                + (codec == VoipControl.CODEC_H264 ? "(" + h264FramesOut + "/" + h264FramesIn + ")" : "")
                 + " · " + qualityName(quality) + (quality == QUALITY_AUTO
                         ? "(" + qualityName(autoLevel) + ")" : "")
                 + " · 链路 " + (networkOn ? "已加密" : "仅本机预览")
@@ -524,6 +633,10 @@ public final class VoipVideoEngine {
         camThread = null; camHandler = null; encThread = null; encHandler = null;
         Bitmap b = pendingFrame.getAndSet(null);
         if (b != null && !b.isRecycled()) try { b.recycle(); } catch (Throwable ignored) {}
+        try { if (h264Encoder != null) h264Encoder.release(); } catch (Throwable ignored) {}
+        try { if (h264Decoder != null) h264Decoder.release(); } catch (Throwable ignored) {}
+        h264Encoder = null; h264Decoder = null; reassembler = null;
+        remoteSurface = null; h264SessionKey = "";
         keySpec = null; remote = null; listener = null;
     }
 
@@ -540,12 +653,15 @@ public final class VoipVideoEngine {
                 && rotateNv21(new byte[320 * 240 * 3 / 2], 320, 240, 90).length
                         == 320 * 240 * 3 / 2
                 && frameAad(1L).length == 6 && frameAad(1L)[2] == 0
-                && statusOf().contains("voip-video");
+                && statusOf().contains("H264")
+                && com.yuegchat.app.yec.YecH264Codec.selfTest()
+                && VoipControl.selfTest();
     }
 
     public static String statusOf() {
         return "YEC 加密视频面 · 画质分档 4 档(流畅/高清/超清/自适应) · NV21域内旋转单次JPEG"
                 + " → AES-256-GCM 逐帧认证 · 域分离 voip-video"
+                + " · H264 硬件编码可选 (VoipControl 协商) · 画质档双端同步"
                 + " · UDP " + VoipSignaling.VIDEO_PORT + " 直连 · 与音频面独立";
     }
 }

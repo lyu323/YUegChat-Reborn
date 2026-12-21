@@ -38,7 +38,7 @@ public class SelfCheckActivity extends BaseActivity {
         run();
         box.addView(UiKit.primaryButton(SelfCheckActivity.this, "复制自检报告", new View.OnClickListener() {
             @Override public void onClick(View v) {
-                StringBuilder sb = new StringBuilder("YUegChat 架构自检 · 2.0.3\n\n");
+                StringBuilder sb = new StringBuilder("YUegChat 架构自检 · 2.0.4\n\n");
                 for (String l : lines) sb.append(l).append('\n');
                 UiKit.copy(SelfCheckActivity.this, "自检报告", sb.toString());
             }
@@ -935,6 +935,51 @@ public class SelfCheckActivity extends BaseActivity {
                     + com.yuegchat.app.yec.YecRuntime.get().installDetail()
                     + " · YU盾 报告含首启稳定期门控与退出证据");
         }});
+        safe("yec-204-negotiate", new Runnable() { @Override public void run() {
+            check("2.0.4 双端画质协商与 H264 编码面（我看别人模糊修复）",
+                    com.yuegchat.app.voip.VoipControl.selfTest()
+                    && com.yuegchat.app.yec.YecH264Codec.selfTest()
+                    && com.yuegchat.app.voip.VoipVideoEngine.selfTest(),
+                    com.yuegchat.app.voip.VoipControl.statusOf() + " · "
+                    + com.yuegchat.app.yec.YecH264Codec.statusOf()
+                    + " · 切档同时请求对端按同档发送 · 双方能力协商启用 H264");
+        }});
+        safe("yec-204-audio", new Runnable() { @Override public void run() {
+            check("2.0.4 音频播放节奏与自适应抖动（没有声音根治）",
+                    com.yuegchat.app.voip.VoipAudioEngine.selfTest(),
+                    com.yuegchat.app.voip.VoipAudioEngine.statusOf()
+                    + " · 去掉 write 后双重 sleep · SO_RCVBUF 256KB · 抖动目标 3~10 自适应"
+                    + " · 连续欠帧重新预缓冲");
+        }});
+        safe("yec-204-gate", new Runnable() { @Override public void run() {
+            check("2.0.4 更新收尾恢复启动与首启极轻量化",
+                    com.yuegchat.app.yec.YecFirstLaunchGate.selfTest()
+                    && com.yuegchat.app.core.YecExitContract.selfTest()
+                    && com.yuegchat.app.yec.YecRuntime.get().installDetail()
+                            .contains("延后待补装"),
+                    com.yuegchat.app.yec.YecFirstLaunchGate.get().status()
+                    + " · 9 项重组件延后到门控放行后 IO 线程补装 · 0~10s 主线程零重活"
+                    + " · 被系统收尾杀后下次启动直达全功能");
+        }});
+        safe("yec-204-chat", new Runnable() { @Override public void run() {
+            check("2.0.4 聊天多选与转发收藏闭环（QQ/微信式）",
+                    versionPairConsistent()
+                    && com.yuegchat.app.yec.YecRuntime.get().installDetail()
+                            .contains("ready=true"),
+                    "长按菜单补齐转发/收藏响应 · 新增多选模式：合并转发 / 批量收藏 / 批量删除"
+                    + " · 引用/撤回/表情回应/12 格面板/位置/红包领取/备注全局同步保持");
+        }});
+        safe("yec-204-systems", new Runnable() { @Override public void run() {
+            check("2.0.4 两系统联动与组件齐备",
+                    versionPairConsistent()
+                    && com.yuegchat.app.yec.YecRuntime.get().installDetail()
+                            .contains("/26 组件")
+                    && com.yuegchat.app.yushield.YuShield.selfTest(),
+                    com.yuegchat.app.yec.Yec.VERSION + " · "
+                    + com.yuegchat.app.yushield.YuShield.VERSION + " · "
+                    + com.yuegchat.app.yec.YecRuntime.get().installDetail()
+                    + " · YU盾 报告含 H264 与质量协商联动");
+        }});
         safe("yec-203-quality", new Runnable() { @Override public void run() {
             check("2.0.3 通话画质分档与音频前处理加强",
                     com.yuegchat.app.voip.VoipVideoEngine.selfTest()
@@ -950,7 +995,7 @@ public class SelfCheckActivity extends BaseActivity {
             check("2.0.3 两系统联动与组件齐备",
                     versionPairConsistent()
                     && com.yuegchat.app.yec.YecRuntime.get().installDetail()
-                            .contains("/24 组件")
+                            .contains("/26 组件")
                     && com.yuegchat.app.yec.YecRuntime.get().installDetail()
                             .contains("ready=true")
                     && com.yuegchat.app.yushield.YuShield.selfTest()

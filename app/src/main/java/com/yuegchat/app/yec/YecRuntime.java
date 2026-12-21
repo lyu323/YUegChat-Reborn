@@ -25,6 +25,8 @@ public final class YecRuntime {
     private volatile int installed = 0;
     /** 1.0.48：失败组件名单，让「未完全就绪」可直接定位，不再一片异常却无头绪 */
     private final java.util.List<String> failed = new java.util.concurrent.CopyOnWriteArrayList<String>();
+    /** 2.0.4：版本变更首启进程内延后执行的重组件（0~10s 主线程零重活） */
+    private final java.util.List<Runnable> deferred = new java.util.concurrent.CopyOnWriteArrayList<Runnable>();
 
     private YecRuntime() {}
 
@@ -41,6 +43,21 @@ public final class YecRuntime {
             if (!YecStartupScheduler.selfTest())
                 guarded("YecRuntime.YecStartupScheduler.contract",
                         new IllegalStateException("首启分期调度器契约异常"));
+        } });
+        // 2.0.4：门控提前到第 2 位，后续 initDeferred 才能读到「首启/恢复启动」
+        // 状态；YecPlatformCompat 已在 attachBaseContext 装好，退出原因码可读。
+        init("YecFirstLaunchGate", new Runnable() { @Override public void run() {
+            YecFirstLaunchGate.init(app);
+            if (!YecFirstLaunchGate.selfTest())
+                guarded("YecRuntime.YecFirstLaunchGate.contract",
+                        new IllegalStateException("首启稳定期门控契约异常"));
+        } });
+        // 2.0.4：H.264 编码面作为第 25 组件接入统一安装契约（只做能力探测）
+        init("YecH264Codec", new Runnable() { @Override public void run() {
+            YecH264Codec.init(app);
+            if (!YecH264Codec.selfTest())
+                guarded("YecRuntime.YecH264Codec.contract",
+                        new IllegalStateException("H264 编码面契约异常"));
         } });
         init("YecMetrics", new Runnable() { @Override public void run() {
             YecMetrics.get().init(app);
@@ -72,7 +89,7 @@ public final class YecRuntime {
                 throw new IllegalStateException("设备主密钥不可用");
         } });
         // 1.0.45：设备检测与环境检测作为第 14 组件（只检测不留痕上传）
-        init("YecDeviceEnv", new Runnable() { @Override public void run() {
+        initDeferred("YecDeviceEnv", new Runnable() { @Override public void run() {
             YecDeviceEnv.init(app);
             if (!YecDeviceEnv.get().scannedOk())
                 throw new IllegalStateException("设备环境扫描未完成");
@@ -85,62 +102,52 @@ public final class YecRuntime {
         // 1.0.47：后端接口预留（只定义契约、不启用网络功能）作为第 16 组件
         // 1.0.48：预留接口 / 防护检测层属「增强层」，自检异常只留痕，
         // 不再作为整个 YEC 运行时就绪的硬性前置（真机上曾因此连锁一片异常）。
-        init("YecBackend", new Runnable() { @Override public void run() {
+        initDeferred("YecBackend", new Runnable() { @Override public void run() {
             if (!YecBackend.selfTest())
                 guarded("YecRuntime.YecBackend.contract", new IllegalStateException("后端接口预留契约异常"));
         } });
         // 1.0.54：本地库完整性校验作为第 18 组件（Keystore 主密钥 HMAC 基线 + 双锚）
         // 1.0.55：深度 root 探测作为第 21 组件（只触发后台线程，不阻塞启动）
-        init("YecRootProbe", new Runnable() { @Override public void run() {
+        initDeferred("YecRootProbe", new Runnable() { @Override public void run() {
             YecRootProbe.init(app);
             if (!YecRootProbe.selfTest())
                 guarded("YecRuntime.YecRootProbe.contract",
                         new IllegalStateException("深度 root 探测契约异常"));
         } });
-        init("YecDbGuard", new Runnable() { @Override public void run() {
+        initDeferred("YecDbGuard", new Runnable() { @Override public void run() {
             YecDbGuard.init(app);
         } });
-        init("YecDeviceShare", new Runnable() { @Override public void run() {
+        initDeferred("YecDeviceShare", new Runnable() { @Override public void run() {
             if (!YecDeviceShare.selfTest())
                 guarded("YecRuntime.YecDeviceShare.contract",
                         new IllegalStateException("对端环境共享契约异常"));
         } });
-        init("YecPlatformCompat", new Runnable() { @Override public void run() {
+        initDeferred("YecPlatformCompat", new Runnable() { @Override public void run() {
             com.yuegchat.app.core.YecPlatformCompat.install(app);
         } });
-        init("YuShield", new Runnable() { @Override public void run() {
+        initDeferred("YuShield", new Runnable() { @Override public void run() {
             com.yuegchat.app.yushield.YuShield.init(app);
             if (!com.yuegchat.app.yushield.YuShield.selfTest())
                 guarded("YU盾 自检未通过", new IllegalStateException("YU盾 自检未通过"));
         } });
-        // 2.0.2：首启稳定期门控（第 23 组件）。必须晚于 YecPlatformCompat，
-        // 才能读到系统「应用更新/包状态变更」退出原因码并纳入门控。
-        init("YecFirstLaunchGate", new Runnable() { @Override public void run() {
-            YecFirstLaunchGate.init(app);
-            if (!YecFirstLaunchGate.selfTest())
-                guarded("YecRuntime.YecFirstLaunchGate.contract",
-                        new IllegalStateException("首启稳定期门控契约异常"));
-        } });
         // 2.0.1：YU盾 报告纳入首启分期结论（两系统联动的第 22 组件收口）
-        init("YecStartupReport", new Runnable() { @Override public void run() {
+        initDeferred("YecStartupReport", new Runnable() { @Override public void run() {
             if (!YecStartupScheduler.get().status().contains("startup-scheduler"))
                 guarded("YecRuntime.YecStartupReport.contract",
                         new IllegalStateException("首启分期状态异常"));
         } });
         // 全部组件成功后才标记就绪（与"是否跑过自检"解耦，评审 P0-3）
         // installed 严格由成功组件数累加，足以证明全量就绪；去掉历史指标残留造成的误判
-        ready = installed >= 23;   // 24 个 init 项，留 1 个容错位
+        ready = installed >= 23;   // 26 个安装项（9 项延后），阈值留容错位
         try { com.yuegchat.app.core.AppLog.d("YEC " + Yec.VERSION + " runtime installed "
-                + installed + "/24 组件 · ready=" + ready); } catch (Throwable ignored) {}
-        // 1.0.40：生产环境轻量自检放后台线程，不阻塞主线程；失败写日志 + 埋点
-        try {
-            new Thread(new Runnable() { @Override public void run() {
-                boolean ok = productionCheck();
-                YecMetrics.get().productionResult(ok);
-                if (!ok) try { com.yuegchat.app.core.AppLog.e("YEC 生产轻量自检未通过", "check-failed"); }
-                    catch (Throwable ignored) {}
-            }}, "yec-production-check").start();
-        } catch (Throwable t) { guarded("YecRuntime.productionThread", t); }
+                + installed + "/26 组件 · ready=" + ready); } catch (Throwable ignored) {}
+        // 2.0.4：生产轻量自检也纳入延后补装，首启进程 0~10s 零后台线程
+        initDeferred("YecProductionCheck", new Runnable() { @Override public void run() {
+            boolean ok = productionCheck();
+            YecMetrics.get().productionResult(ok);
+            if (!ok) try { com.yuegchat.app.core.AppLog.e("YEC 生产轻量自检未通过", "check-failed"); }
+                catch (Throwable ignored) {}
+        } });
     }
 
     /** 生产环境轻量自检：只验常量/组件/持久化状态，不跑 192 例模糊测试（避免启动耗时） */
@@ -176,11 +183,54 @@ public final class YecRuntime {
         }
     }
 
+    /**
+     * 2.0.4：注册但延后执行。首启进程内只计数、不跑重活，避免与系统
+     * 「应用更新收尾」窗口（约 4~10s）撞车被杀；放行/恢复启动后补装。
+     */
+    private void initDeferred(String name, final Runnable r) {
+        try {
+            installed++;
+            failed.remove(name);
+            if (YecFirstLaunchGate.get().allowBackgroundWork()) {
+                com.yuegchat.app.core.AppExecutors.io(new Runnable() {
+                    @Override public void run() { runGuarded(r); }
+                });
+            } else deferred.add(r);
+        } catch (Throwable t) {
+            if (!failed.contains(name)) failed.add(name);
+            try { YecMetrics.get().installFailure(); } catch (Throwable ignored) {}
+        }
+    }
+
+    private void runGuarded(Runnable r) {
+        try { r.run(); } catch (Throwable t) {
+            try { com.yuegchat.app.core.AppLog.e("YecRuntime.deferred", t); }
+            catch (Throwable ignored) {}
+        }
+    }
+
+    /** 2.0.4：由 YecFirstLaunchGate.release() 调用；补装统一投 IO 线程 */
+    public void installDeferred() {
+        if (deferred.isEmpty()) return;
+        final java.util.List<Runnable> copy = new java.util.ArrayList<Runnable>(deferred);
+        deferred.clear();
+        com.yuegchat.app.core.AppExecutors.io(new Runnable() {
+            @Override public void run() {
+                for (Runnable r : copy) runGuarded(r);
+                try { com.yuegchat.app.core.AppLog.d("YEC 延后组件补装 " + copy.size() + " 项"); }
+                catch (Throwable ignored) {}
+            }
+        });
+    }
+
+    public int deferredCount() { return deferred.size(); }
+
     public boolean ready() { return ready; }
     public int installedCount() { return installed; }
     /** 组件安装明细：成功数 + 失败名单（自检页/状态矩阵可观测） */
     public String installDetail() {
-        return "YEC 运行时安装 " + installed + "/24 组件 · ready=" + ready
+        return "YEC 运行时安装 " + installed + "/26 组件 · ready=" + ready
+                + " · 延后待补装 " + deferred.size()
                 + (failed.isEmpty() ? " · 无失败组件" : " · 失败组件 " + failed.toString());
     }
     public String failedComponents() {

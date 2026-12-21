@@ -42,6 +42,9 @@ public final class VoipManager {
     private VoipVideoEngine.FrameListener videoListener;
     private String videoPeerIp = "";
     private int videoPeerPort = VoipSignaling.VIDEO_PORT;
+    /** 2.0.4：对端期望的画质档 / 声明的编码能力 / 本机协商结果 */
+    private volatile int peerQuality = VoipControl.Q_HD;
+    private volatile int peerCodec = VoipControl.CODEC_JPEG;
     /** 1.0.55：信令包真实来源 IP（对方自报网卡地址不可信，尤其 5G+WiFi 双网卡机型） */
     private volatile String signalSourceIp = "";
     private long lastPeerSeen = 0L, lastTickSent = 0L;
@@ -136,6 +139,7 @@ public final class VoipManager {
                 cancelTimeout();
                 startAudio(app, extra);
                 startTicker();
+                publishControl(app);
             } else if (VoipSignaling.REJECT.equals(type)) {
                 if (!cid.equals(callId)) return;
                 info = "对方已拒绝";
@@ -149,6 +153,11 @@ public final class VoipManager {
             } else if (VoipSignaling.TICK.equals(type)) {
                 // 1.0.55：通话中双向心跳；只刷新存活时间，不发通知、不落库、不重绘
                 if (state == ACTIVE && cid.equals(callId)) lastPeerSeen = System.currentTimeMillis();
+                return;
+            } else if (VoipSignaling.CTRL.equals(type)) {
+                // 2.0.4：画质/编码协商。对端声明它想看的画质 → 应用到本机采集档；
+                // 双方都支持 H264 且 MediaCodec 可用 → 切换编码链路。
+                if (state == ACTIVE && cid.equals(callId)) applyPeerControl(extra);
                 return;
             } else if (VoipSignaling.HANGUP.equals(type)) {
                 if (!cid.equals(callId)) return;
@@ -179,6 +188,7 @@ public final class VoipManager {
         VoipSignaling.send(app, to, VoipSignaling.ACCEPT, cid, mine);
         startAudio(app, addr);
         startTicker();
+        publishControl(app);
         fire();
     }
 
@@ -210,6 +220,7 @@ public final class VoipManager {
         videoPeerIp = ""; videoPeerPort = VoipSignaling.VIDEO_PORT;
         videoHolder = null; videoListener = null;
         signalSourceIp = ""; lastPeerSeen = 0L; lastTickSent = 0L;
+        peerQuality = VoipControl.Q_HD; peerCodec = VoipControl.CODEC_JPEG;
         state = IDLE; callId = ""; remoteAddr = ""; voipKey = ""; videoCall = false;
         audioDiag = "未启动";
         activeAt = 0L;
@@ -362,6 +373,43 @@ public final class VoipManager {
     }
 
     public VoipVideoEngine video() { return video; }
+
+    /** 2.0.4：把「我希望对端用什么画质/编码发给我」发给对端 */
+    public void publishControl(Context c) {
+        Context app = c == null ? com.yuegchat.app.App.app() : c.getApplicationContext();
+        if (app == null) return;
+        String to; String cid;
+        synchronized (this) { to = peer; cid = callId; }
+        if (to.isEmpty() || cid.isEmpty()) return;
+        int want = video.quality();
+        int codec = video.codec();
+        try {
+            VoipSignaling.send(app, to, VoipSignaling.CTRL, cid,
+                    VoipControl.encode(want, codec));
+        } catch (Throwable t) {
+            try { com.yuegchat.app.core.AppLog.e("VoipManager.publishControl", t); }
+            catch (Throwable ignored) {}
+        }
+    }
+
+    /** 2.0.4：应用对端协商结果；画质档直接改变本机发送码流（对端看我） */
+    private void applyPeerControl(String extra) {
+        try {
+            int[] p = VoipControl.parse(extra);
+            peerQuality = p[0];
+            peerCodec = p[1];
+            int localCodec = video.codec();
+            boolean av = com.yuegchat.app.yec.YecH264Codec.available();
+            int agreed = VoipControl.negotiate(localCodec, peerCodec, av);
+            video.setQuality(peerQuality);
+            video.setCodec(agreed);
+            try { com.yuegchat.app.core.AppLog.d("VoipManager.ctrl Q=" + peerQuality
+                    + " C=" + VoipControl.codecName(agreed)); } catch (Throwable ignored) {}
+        } catch (Throwable ignored) {}
+    }
+
+    public int peerQuality() { return peerQuality; }
+    public String codecName() { return VoipControl.codecName(video.codec()); }
 
     private void armTimeout(final Context c) {
         cancelTimeout();

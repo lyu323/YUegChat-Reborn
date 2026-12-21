@@ -77,11 +77,22 @@ public class VoipCallActivity extends BaseActivity implements VoipManager.Listen
             preview.holder().addCallback(new android.view.SurfaceHolder.Callback() {
                 @Override public void surfaceCreated(android.view.SurfaceHolder h) {
                     ensureCameraThenPreview();
+                    bindRemoteSurface();
                 }
                 @Override public void surfaceChanged(android.view.SurfaceHolder h, int f, int w, int hh) {}
                 @Override public void surfaceDestroyed(android.view.SurfaceHolder h) {}
             });
         } catch (Throwable ignored) {}
+
+        // 2.0.4：把对端全屏 SurfaceView 交给 H.264 解码器（Surface 创建回调里再绑一次）
+        try {
+            preview.remoteHolder().addCallback(new android.view.SurfaceHolder.Callback() {
+                @Override public void surfaceCreated(android.view.SurfaceHolder h) { bindRemoteSurface(); }
+                @Override public void surfaceChanged(android.view.SurfaceHolder hh, int f, int w, int h2) {}
+                @Override public void surfaceDestroyed(android.view.SurfaceHolder h) {}
+            });
+        } catch (Throwable ignored) {}
+        bindRemoteSurface();
 
         FrameLayout overlay = new FrameLayout(this);
         root.addView(overlay, new FrameLayout.LayoutParams(-1, -1));
@@ -128,7 +139,9 @@ public class VoipCallActivity extends BaseActivity implements VoipManager.Listen
             @Override public void onClick(View v) {
                 String q = VoipManager.get().video().cycleQuality();
                 setSmallLabel(qualityBtn, "画质·" + q);
-                UiKit.toast(VoipCallActivity.this, "已切换画质：" + q + "（弱网可选自适应）");
+                UiKit.toast(VoipCallActivity.this, "已切换画质：" + q
+                        + "（同步请求对端按此档发送 · 编码 " + VoipManager.get().codecName() + "）");
+                bindRemoteSurface();
                 renderDiag();
             }
         });
@@ -423,6 +436,17 @@ public class VoipCallActivity extends BaseActivity implements VoipManager.Listen
         }
     }
 
+    /** 2.0.4：H264 解码输出面绑定 + 画面载体切换 */
+    private void bindRemoteSurface() {
+        if (preview == null) return;
+        try {
+            VoipVideoEngine ve = VoipManager.get().video();
+            boolean h264 = ve.codec() == com.yuegchat.app.voip.VoipControl.CODEC_H264;
+            preview.setH264Mode(h264);
+            if (h264) ve.setRemoteSurface(preview.remoteSurface());
+        } catch (Throwable ignored) {}
+    }
+
     private void ensureCameraThenPreview() {
         if (preview == null || !video) return;
         if (android.os.Build.VERSION.SDK_INT >= 23
@@ -442,6 +466,8 @@ public class VoipCallActivity extends BaseActivity implements VoipManager.Listen
 
     /** 一行摘要 / 展开全文，避免诊断文本把通话页刷成一大坨 */
     private void renderDiag() {
+        // 2.0.4：控制面协商可能在 Surface 创建之后才到达，这里补绑一次 H264 解码面
+        bindRemoteSurface();
         if (audioText == null) return;
         try {
             String d = VoipManager.get().audioDiag();

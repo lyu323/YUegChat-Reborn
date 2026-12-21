@@ -64,6 +64,11 @@ public class ChatActivity extends BaseActivity {
     private TextView voiceBtn;
     /** 1.0.41：消息内容指纹，未变化时不重建视图树（打字/光标不再被轮询打断） */
     private String lastMsgSignature = "";
+    /** 2.0.4：QQ/微信式多选消息（合并转发 / 批量收藏 / 批量删除） */
+    private boolean multiSelect = false;
+    private final java.util.Map<Long, String> selected = new java.util.LinkedHashMap<Long, String>();
+    private LinearLayout multiBar;
+    private TextView multiHint;
     /** 简单消息行快照，避免在渲染阶段持有 Cursor */
     private static final class Row {
         boolean mine, recalled; String text, date; long ts, rowId;
@@ -94,6 +99,7 @@ public class ChatActivity extends BaseActivity {
         linearLayout.setBackgroundColor(UiKit.C_0A0E17);
         setContentView(linearLayout);
         buildHeader(linearLayout);
+        buildMultiBar(linearLayout);
         this.scrollView = new ScrollView(this);
         LinearLayout linearLayout2 = new LinearLayout(this);
         this.msgLayout = linearLayout2;
@@ -568,6 +574,7 @@ public class ChatActivity extends BaseActivity {
                 if (rowId >= 0) {
                     try { sig.append(chat.stateText(rowId)).append(chat.reactions(rowId)); }
                     catch (Throwable ignored) {}
+                    if (multiSelect) sig.append(selected.containsKey(rowId) ? 'S' : 'N');
                 }
                 // 1.0.43：媒体卡片随「文件到达 / 正在接收」变化而重渲染
                 if (text.startsWith(com.yuegchat.app.yec.YecMedia.PREFIX)) {
@@ -590,7 +597,8 @@ public class ChatActivity extends BaseActivity {
         } finally {
             if (messages != null) try { messages.close(); } catch (Throwable ignored) {}
         }
-        String signature = sig.toString();
+        String signature = (multiSelect ? "MULTI" : "NORM") + sig.toString()
+                + (multiSelect ? "|" + selected.size() : "");
         // 1.0.41 打字/光标修复：3 秒轮询、状态推送、主题变更都会调到这里，
         // 内容没变时绝不 removeAllViews —— 旧版每 3 秒重建整棵消息树，
         // 会打断输入法连接、吞掉 EditText 光标，表现为「发完第一条想打第二条，光标不见了」。
@@ -672,15 +680,30 @@ public class ChatActivity extends BaseActivity {
         if (recalled) textView.setTextColor(UiKit.C_868FB8);
         textView.setPadding(dp(14), dp(10), dp(14), dp(10));
         // 长按消息：复制 / 引用 / 撤回 / 表情回应 / 删除（QQ 微信式交互）
-        if (rowId >= 0) textView.setOnLongClickListener(new View.OnLongClickListener() {
-            @Override public boolean onLongClick(View v) {
-                showBubbleMenu(rowId, z, str, j);
-                return true;
-            }
-        });
+        if (rowId >= 0) {
+            textView.setOnLongClickListener(new View.OnLongClickListener() {
+                @Override public boolean onLongClick(View v) {
+                    if (multiSelect) { toggleSelected(rowId, str); return true; }
+                    showBubbleMenu(rowId, z, str, j);
+                    return true;
+                }
+            });
+            textView.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (multiSelect) toggleSelected(rowId, str);
+                }
+            });
+        }
+        // 2.0.4：多选态选中高亮，像 QQ/微信一样一眼可辨
+        if (multiSelect && selected.containsKey(rowId)) {
+            textView.setText("✓ " + str);
+            textView.setBackground(UiKit.round(0x6640C4FF, 16, this));
+        }
         textView.setMaxWidth((int) (getResources().getDisplayMetrics().widthPixels * 0.72d));
-        if (z) textView.setBackground(UiKit.gradient(UiKit.accent(this), UiKit.BLUE, 16, this));
-        else textView.setBackgroundResource(com.yuegchat.app.R.drawable.bubble_peer);
+        if (!(multiSelect && selected.containsKey(rowId))) {
+            if (z) textView.setBackground(UiKit.gradient(UiKit.accent(this), UiKit.BLUE, 16, this));
+            else textView.setBackgroundResource(com.yuegchat.app.R.drawable.bubble_peer);
+        }
         linearLayout2.addView(textView);
         TextView textView2 = new TextView(this);
         String stamp = new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date(j));
@@ -1257,6 +1280,91 @@ public class ChatActivity extends BaseActivity {
         }
     }
 
+    /** 2.0.4：多选操作条（QQ/微信式） */
+    private void buildMultiBar(LinearLayout parent) {
+        multiBar = new LinearLayout(this);
+        multiBar.setOrientation(LinearLayout.HORIZONTAL);
+        multiBar.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        multiBar.setBackgroundColor(UiKit.C_141A26);
+        multiBar.setPadding(dp(12), dp(8), dp(12), dp(8));
+        multiBar.setVisibility(View.GONE);
+        multiHint = UiKit.text(this, "已选 0 条", 12, UiKit.TEXT_SUB);
+        multiBar.addView(multiHint, new LinearLayout.LayoutParams(0, -2, 1.0f));
+        multiBar.addView(barBtn("合并转发", new Runnable() { @Override public void run() {
+            if (selected.isEmpty()) { UiKit.toast(ChatActivity.this, "请先选择消息"); return; }
+            StringBuilder b = new StringBuilder("[合并转发]\n");
+            for (String t : selected.values()) {
+                String one = t.length() > 120 ? t.substring(0, 120) + "…" : t;
+                b.append("· ").append(one).append('\n');
+            }
+            forwardMessage(b.toString());
+            exitMultiSelect();
+        }}));
+        multiBar.addView(barBtn("收藏", new Runnable() { @Override public void run() {
+            int n = 0;
+            for (String t : selected.values()) { favoriteMessage(t); n++; }
+            UiKit.toast(ChatActivity.this, "已收藏 " + n + " 条");
+            exitMultiSelect();
+        }}));
+        multiBar.addView(barBtn("删除", new Runnable() { @Override public void run() {
+            int n = 0;
+            try {
+                android.database.sqlite.SQLiteDatabase db =
+                        DatabaseHelper.getInstance(ChatActivity.this).getWritableDatabase();
+                for (Long id : new java.util.ArrayList<Long>(selected.keySet())) {
+                    db.delete("messages", "id=?", new String[]{String.valueOf(id)});
+                    db.delete("message_meta", "row_id=?", new String[]{String.valueOf(id)});
+                    n++;
+                }
+            } catch (Throwable ignored) {}
+            UiKit.toast(ChatActivity.this, "已删除 " + n + " 条本机记录");
+            exitMultiSelect();
+            loadMessages();
+        }}));
+        multiBar.addView(barBtn("取消", new Runnable() { @Override public void run() {
+            exitMultiSelect();
+        }}));
+        parent.addView(multiBar, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    private TextView barBtn(String label, final Runnable action) {
+        TextView t = UiKit.text(this, label, 12, com.yuegchat.app.yec.YecUiContract.ATTACH);
+        t.setPadding(dp(10), dp(6), dp(10), dp(6));
+        t.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { try { action.run(); } catch (Throwable ignored) {} }
+        });
+        return t;
+    }
+
+    private void enterMultiSelect() {
+        multiSelect = true;
+        selected.clear();
+        if (multiBar != null) multiBar.setVisibility(View.VISIBLE);
+        updateMultiHint();
+        loadMessages();
+        UiKit.toast(this, "多选模式：点击消息选择，再批量操作");
+    }
+
+    private void exitMultiSelect() {
+        multiSelect = false;
+        selected.clear();
+        if (multiBar != null) multiBar.setVisibility(View.GONE);
+        lastMsgSignature = "";
+        loadMessages();
+    }
+
+    private void toggleSelected(long rowId, String text) {
+        if (selected.containsKey(rowId)) selected.remove(rowId);
+        else selected.put(rowId, text);
+        updateMultiHint();
+        lastMsgSignature = "";
+        loadMessages();
+    }
+
+    private void updateMultiHint() {
+        if (multiHint != null) multiHint.setText("已选 " + selected.size() + " 条");
+    }
+
     /** 1.0.53：微信/QQ 式「转发」——选好友后原样投递，走 YEC 可靠台账 */
     private void forwardMessage(final String text) {
         Cursor c = null;
@@ -1346,6 +1454,7 @@ public class ChatActivity extends BaseActivity {
         items.add("😂 表情回应");
         items.add("↪ 转发给好友");
         items.add("⭐ 收藏这条");
+        items.add("☑ 多选");
         items.add("🗑 删除本机记录");
         new com.yuegchat.app.ui.CyberBuilder(this).setTitle("消息操作")
                 .setItems(items.toArray(new String[0]), new DialogInterface.OnClickListener() {
@@ -1366,6 +1475,12 @@ public class ChatActivity extends BaseActivity {
                             String emoji = label.contains("❤️") ? "❤️" : (label.contains("👍") ? "👍" : "😂");
                             chat.toggleReaction(rowId, emoji);
                             loadMessages();
+                        } else if (label.contains("多选")) {
+                            enterMultiSelect();
+                        } else if (label.contains("转发")) {
+                            forwardMessage(text);
+                        } else if (label.contains("收藏")) {
+                            favoriteMessage(text);
                         } else if (label.contains("删除")) {
                             try {
                                 android.database.sqlite.SQLiteDatabase db =
