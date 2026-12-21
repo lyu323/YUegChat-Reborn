@@ -141,7 +141,7 @@ public final class ScreenShareService extends Service {
         projection = mpm.getMediaProjection(YecScreenShare.hostResultCode(), data);
         if (projection == null) throw new IllegalStateException("MediaProjection 不可用");
 
-        android.view.DisplayMetrics dm = getResources().getDisplayMetrics();
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
         int w = dm.widthPixels, h = dm.heightPixels;
         // 采集分辨率限制在内，避免 2K/3K 屏每帧几十 MB 造成 OOM 崩溃
         float scale = Math.min(1f, (float) YecScreenShare.MAX_WIDTH / Math.max(w, h));
