@@ -534,15 +534,6 @@ public class ChatActivity extends BaseActivity {
         userByAccount.close();
     }
 
-    @Override protected void onResume() {
-        super.onResume();
-        startPolling();
-    }
-    @Override protected void onPause() {
-        stopPolling();
-        super.onPause();
-    }
-
     @Override // androidx.appcompat.app.AppCompatActivity, androidx.fragment.app.FragmentActivity, android.app.Activity
     protected void onDestroy() {
         try { if (chat != null && input != null && friendId != null)
@@ -1291,8 +1282,14 @@ public class ChatActivity extends BaseActivity {
         return com.yuegchat.app.yec.YecMedia.FILE;
     }
 
+    @Override protected void onPause() {
+        stopPolling();   // 2.0.9：页面不可见即停轮询
+        super.onPause();
+    }
+
     @Override protected void onResume() {
         super.onResume();
+        startPolling();  // 2.0.9：可见性门控，5s 轮询
         refreshTitle();
         // 1.0.51：回前台 / 被滑后台后重新进聊天页，定向索要该会话的离线消息
         try { com.yuegchat.app.yec.MessageReliability.sync(this, friendId); }
