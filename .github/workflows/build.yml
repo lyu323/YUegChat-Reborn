@@ -11,6 +11,14 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - name: 缓存 Gradle 依赖
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('**/*.gradle', '**/gradle.properties') }}
+          restore-keys: gradle-
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
       - name: 安装 SDK 与 Gradle
