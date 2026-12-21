@@ -161,7 +161,7 @@ public final class YecStartupScheduler {
         try { return ((java.util.concurrent.ThreadPoolExecutor) SERIAL).getQueue().size(); }
         catch (Throwable t) { return 0; }
     }
-    public boolean serialAlive() { return !SERIAL.isShutdown(); }
+    public static boolean serialAlive() { return !SERIAL.isShutdown(); }
 
     public String phase() {
         return firstLaunch ? "版本变更首启（宽限分期）" : "常规冷启动";
