@@ -34,6 +34,7 @@ public class VoipCallActivity extends BaseActivity implements VoipManager.Listen
     private TextView stateText, timerText, nameText, audioText;
     private LinearLayout incomingRow, activeRow;
     private LinearLayout muteBtn, speakerBtn, noiseBtn, volumeBtn, cameraBtn;
+    private LinearLayout qualityBtn;
     private VoipVideoPreview preview;
     private String peer = "";
     private boolean autoFinishing = false, video = false, diagExpanded = false;
@@ -118,6 +119,20 @@ public class VoipCallActivity extends BaseActivity implements VoipManager.Listen
                 new View.OnClickListener() {
             @Override public void onClick(View v) { toggleLocalVideo(); }
         }), half());
+        // 2.0.3：QQ/微信式画质切换（流畅/高清/超清/自适应），当面可调不必重拨
+        qualityBtn = smallBtn("画质·"
+                + com.yuegchat.app.voip.VoipVideoEngine.qualityName(
+                        VoipManager.get().video().quality()),
+                com.yuegchat.app.yec.YecUiContract.MORE,
+                new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                String q = VoipManager.get().video().cycleQuality();
+                setSmallLabel(qualityBtn, "画质·" + q);
+                UiKit.toast(VoipCallActivity.this, "已切换画质：" + q + "（弱网可选自适应）");
+                renderDiag();
+            }
+        });
+        tools.addView(qualityBtn, half());
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-1, -2);
         tlp.topMargin = UiKit.dp(this, 8);
         top.addView(tools, tlp);
@@ -259,11 +274,12 @@ public class VoipCallActivity extends BaseActivity implements VoipManager.Listen
         noiseBtn = roundBtn("🌫", "降噪·标准", UiKit.accent(this), new View.OnClickListener() {
             @Override public void onClick(View v) {
                 String mode = a.cycleNoiseMode();
-                setBtnLabel(noiseBtn, "降噪·" + mode);
+                setBtnLabel(noiseBtn, a.noiseLabel());
                 UiKit.toast(VoipCallActivity.this, "已切换：" + mode + "（嘈杂环境建议强降噪）");
                 renderDiag();
             }
         });
+        setBtnLabel(noiseBtn, a.noiseLabel());
         volumeBtn = roundBtn("🔉", "音量 80%", UiKit.accent(this), new View.OnClickListener() {
             @Override public void onClick(View v) {
                 String lab = a.cycleVolume(VoipCallActivity.this);
@@ -365,6 +381,12 @@ public class VoipCallActivity extends BaseActivity implements VoipManager.Listen
         l.setOnClickListener(click);
         UiKit.press(l);
         return l;
+    }
+
+    /** 2.0.3：顶部小按钮标签更新（smallBtn 只有一个 TextView 子视图） */
+    private void setSmallLabel(LinearLayout btn, String text) {
+        if (btn != null && btn.getChildCount() > 0 && btn.getChildAt(0) instanceof TextView)
+            ((TextView) btn.getChildAt(0)).setText(text);
     }
 
     private void setBtnLabel(LinearLayout btn, String text) {

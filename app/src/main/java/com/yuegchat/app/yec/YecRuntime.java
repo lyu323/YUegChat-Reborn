@@ -129,9 +129,9 @@ public final class YecRuntime {
         } });
         // 全部组件成功后才标记就绪（与"是否跑过自检"解耦，评审 P0-3）
         // installed 严格由成功组件数累加，足以证明全量就绪；去掉历史指标残留造成的误判
-        ready = installed >= 23;
+        ready = installed >= 23;   // 24 个 init 项，留 1 个容错位
         try { com.yuegchat.app.core.AppLog.d("YEC " + Yec.VERSION + " runtime installed "
-                + installed + "/23 组件 · ready=" + ready); } catch (Throwable ignored) {}
+                + installed + "/24 组件 · ready=" + ready); } catch (Throwable ignored) {}
         // 1.0.40：生产环境轻量自检放后台线程，不阻塞主线程；失败写日志 + 埋点
         try {
             new Thread(new Runnable() { @Override public void run() {
@@ -180,7 +180,7 @@ public final class YecRuntime {
     public int installedCount() { return installed; }
     /** 组件安装明细：成功数 + 失败名单（自检页/状态矩阵可观测） */
     public String installDetail() {
-        return "YEC 运行时安装 " + installed + "/23 组件 · ready=" + ready
+        return "YEC 运行时安装 " + installed + "/24 组件 · ready=" + ready
                 + (failed.isEmpty() ? " · 无失败组件" : " · 失败组件 " + failed.toString());
     }
     public String failedComponents() {

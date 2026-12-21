@@ -55,7 +55,7 @@ public final class VoipAudioEngine {
 
     /** 1.0.57：三档降噪（用户反馈「嘈杂的声音太多、太大听不清楚」） */
     public static final int NOISE_MODE_STANDARD = 0, NOISE_MODE_QUIET = 1,
-            NOISE_MODE_STRONG = 2;
+            NOISE_MODE_STRONG = 2, NOISE_MODE_ULTRA = 3;
     public static final int VOLUME_LOW = 60, VOLUME_DEFAULT = 80, VOLUME_HIGH = 100;
     /** 1.0.57：软件 AEC 前若干帧只学习不减，避免滤波器未收敛把语音变成金属嘈杂声 */
     private static final int AEC_WARMUP_FRAMES = 24;
@@ -102,7 +102,8 @@ public final class VoipAudioEngine {
     private float capHpX = 0f, capHpY = 0f, playHpX = 0f, playHpY = 0f;
     private volatile float noiseFloor = 40f, agcGain = 1f;
     /** 1.0.57：接收音量（软件增益 + 系统通话音量双控）与降噪档位 */
-    private volatile int noiseMode = NOISE_MODE_STANDARD;
+    /** 2.0.3：默认强降噪（真机「嘈杂声太多」来自默认标准档） */
+    private volatile int noiseMode = NOISE_MODE_STRONG;
     private volatile int volumePercent = VOLUME_DEFAULT;
     private volatile float playGain = 0.80f;
     private volatile int aecFrames = 0;
@@ -110,6 +111,12 @@ public final class VoipAudioEngine {
     private final SoftwareAec echoCancel = new SoftwareAec();
     private volatile boolean swAecOn = false, swNsOn = false, swAgcOn = false;
     private volatile long echoSuppressed = 0;
+    /** 2.0.3：噪声门增益平滑状态（消除抽气/断续）与残余回声 NLP 计数 */
+    private volatile float nsSmoothed = 1f;
+    private volatile long nlpFrames = 0;
+    /** 2.0.3：高通截止提高与双讲检测阈值（契约常量，自检可验） */
+    public static final float CAPTURE_HP_ALPHA = 0.92f;
+    public static final float DOUBLE_TALK_RATIO = 1.10f;
 
     public String lastError() { return lastError; }
     public String status() {
@@ -123,6 +130,7 @@ public final class VoipAudioEngine {
                 + " NS " + (nsOn ? "平台" : (swNsOn ? "软件抑制" : "平台未提供"))
                 + " AGC " + (agcOn ? "平台" : (swAgcOn ? "软件自适应" : "平台未提供"))
                 + " / 回声抑制 " + echoSuppressed
+                + " / 残余NLP " + nlpFrames
                 + " · 降噪 " + noiseModeName(noiseMode)
                 + " / 接收音量 " + volumePercent + "%"
                 + " / 增益 " + String.format(java.util.Locale.getDefault(), "%.2f", playGain)
@@ -210,15 +218,27 @@ public final class VoipAudioEngine {
     public String routeName() { return routeLabel; }
 
     public static String noiseModeName(int m) {
-        return m == NOISE_MODE_STRONG ? "强降噪"
+        return m == NOISE_MODE_ULTRA ? "深度抑噪"
+                : m == NOISE_MODE_STRONG ? "强降噪"
                 : m == NOISE_MODE_QUIET ? "安静" : "标准";
     }
 
-    /** 1.0.57：循环切换降噪档（标准 → 安静 → 强降噪），返回新档位名 */
+    /** 1.0.57 / 2.0.3：循环切换降噪档（标准 → 安静 → 强降噪 → 深度抑噪） */
     public synchronized String cycleNoiseMode() {
-        noiseMode = noiseMode == NOISE_MODE_STANDARD ? NOISE_MODE_QUIET
-                : noiseMode == NOISE_MODE_QUIET ? NOISE_MODE_STRONG : NOISE_MODE_STANDARD;
+        noiseMode = (noiseMode + 1) % 4;
         return noiseModeName(noiseMode);
+    }
+
+    /** 2.0.3：按钮当前标签；保留「降噪·标准」字面量兼容旧状态展示 */
+    public String noiseLabel() {
+        return noiseMode == NOISE_MODE_STANDARD ? "降噪·标准"
+                : "降噪·" + noiseModeName(noiseMode);
+    }
+
+    public static String statusOf() {
+        return "YEC 加密音频面 · 四档降噪(标准/安静/强降噪/深度抑噪) · 平台AEC+软件NLMS"
+                + " · 残余回声NLP与双讲检测 · 高通去直流 · 噪声门平滑 · 软件AGC与软限幅"
+                + " · UDP " + VoipSignaling.AUDIO_PORT + " 直连";
     }
 
     public int noiseMode() { return noiseMode; }
@@ -260,6 +280,7 @@ public final class VoipAudioEngine {
         plcFrames = 0; lateFrames = 0; playedSeq = -1; playReady = false;
         hpX = 0f; hpY = 0f; capHpX = capHpY = playHpX = playHpY = 0f;
         noiseFloor = 40f; agcGain = 1f; echoSuppressed = 0; aecFrames = 0;
+        nsSmoothed = 1f; nlpFrames = 0;
         echoCancel.reset();
         seenWindow = new boolean[REORDER_WINDOW];
         synchronized (jitter) { jitter.clear(); }
@@ -475,13 +496,14 @@ public final class VoipAudioEngine {
         // ① 软件 NLMS 回声消除：1.0.57 前 24 帧只学习不减，杜绝未收敛滤波器
         //    把人声削成金属嘈杂声（真机「嘈杂声太多」的主因之一）
         aecFrames++;
-        float baseStrength = aecOn ? 0.10f : 0.42f;
+        float baseStrength = aecOn ? 0.10f
+                : (noiseMode >= NOISE_MODE_STRONG ? 0.58f : 0.42f);
         float strength = aecFrames < AEC_WARMUP_FRAMES
                 ? baseStrength * aecFrames / (float) AEC_WARMUP_FRAMES : baseStrength;
         float refEnergy = echoCancel.cancel(x, strength);
         swAecOn = aecFrames >= AEC_WARMUP_FRAMES;
         // ② 一阶高通去直流（采集独立状态）
-        float alpha = 0.962f;
+        float alpha = CAPTURE_HP_ALPHA;
         double sum = 0;
         for (int i = 0; i < n; i++) {
             capHpY = alpha * (capHpY + x[i] - capHpX);
@@ -496,26 +518,38 @@ public final class VoipAudioEngine {
         if (noiseFloor < 8f) noiseFloor = 8f;
         if (noiseFloor > 600f) noiseFloor = 600f;
         float nsGain = 1f;
-        float gate = noiseMode == NOISE_MODE_STRONG ? 3.0f
+        float gate = noiseMode == NOISE_MODE_ULTRA ? 3.4f
+                : noiseMode == NOISE_MODE_STRONG ? 3.0f
                 : noiseMode == NOISE_MODE_QUIET ? 2.6f : 2.2f;
-        float floor = noiseMode == NOISE_MODE_STRONG ? 0.05f : 0.08f;
+        float floor = noiseMode == NOISE_MODE_ULTRA ? 0.04f
+                : noiseMode == NOISE_MODE_STRONG ? 0.05f : 0.08f;
         if (rms < noiseFloor * gate) {
             nsGain = Math.max(floor, (rms - noiseFloor * 0.8f) / Math.max(1f, rms));
         }
         // 强降噪对低电平段整体再压一档，专治「环境嘈杂被当成语音放大」
-        if (noiseMode == NOISE_MODE_STRONG && rms < noiseFloor * 1.8f) nsGain *= 0.6f;
+        if (noiseMode >= NOISE_MODE_STRONG && rms < noiseFloor * 1.8f) nsGain *= 0.6f;
+        // 2.0.3：噪声门增益平滑（快起慢落），消除旧版逐帧跳变造成的「抽气」金属嘈杂声
+        nsSmoothed = nsGain < nsSmoothed
+                ? nsSmoothed * 0.45f + nsGain * 0.55f
+                : nsSmoothed * 0.88f + nsGain * 0.12f;
+        nsGain = nsSmoothed;
         swNsOn = true;
-        // ④ 半双工回声兜底：对端正在大声播放时压低本端发送，防止啸叫/回环
-        if (refEnergy > rms * 1.4f && refEnergy > 200f) {
-            nsGain *= 0.35f;
+        // ④ 残余回声 NLP + 双讲检测：对端播放占主导时压低本端发送，
+        //    双方同时说话只做轻度抑制，避免把本端人声一起掐掉
+        if (refEnergy > rms * DOUBLE_TALK_RATIO && refEnergy > 150f) {
+            boolean doubleTalk = rms > refEnergy * 0.55f;
+            nsGain *= doubleTalk ? 0.72f : 0.28f;
             echoSuppressed++;
+            nlpFrames++;
         }
         // ⑤ 软件 AGC：向目标 RMS 缓慢收敛，增益上限 3 倍，避免忽大忽小
         // 1.0.57：AGC 目标从 2600 降到分档 1400~2000、增益上限 2.0，
         // 旧版把底噪一起放大 3 倍，正是「太大、听不清楚」的直接原因
-        float target = noiseMode == NOISE_MODE_STRONG ? 1400f
+        float target = noiseMode == NOISE_MODE_ULTRA ? 1200f
+                : noiseMode == NOISE_MODE_STRONG ? 1400f
                 : noiseMode == NOISE_MODE_QUIET ? 1700f : 2000f;
-        float cap = noiseMode == NOISE_MODE_STRONG ? 1.6f : 2.0f;
+        float cap = noiseMode == NOISE_MODE_ULTRA ? 1.4f
+                : noiseMode == NOISE_MODE_STRONG ? 1.6f : 2.0f;
         float want = rms > 60f ? Math.min(cap, Math.max(0.35f, target / rms)) : agcGain;
         agcGain = agcGain * 0.9f + want * 0.1f;
         swAgcOn = !agcOn;
@@ -591,6 +625,8 @@ public final class VoipAudioEngine {
                 // 每帧推进一次参考（与采集帧对齐），实际逐样本用滑动窗口近似
                 float e = (float) (mic[k] - y * strength);
                 double mu = 0.28 / (1e4 + px);
+                // 2.0.3：参考能量骤增（对端外放/啸叫）时降步长，防滤波器发散出金属嘈杂声
+                if (px > 1e6) mu *= 0.5;
                 for (int t = 0; t < TAPS; t++) {
                     float x = ring[(base + t) % RING];
                     h[t] += (float) (mu * e * x);
@@ -667,6 +703,10 @@ public final class VoipAudioEngine {
                 && VOLUME_DEFAULT > VOLUME_LOW && VOLUME_HIGH > VOLUME_DEFAULT
                 && volumeLabel(VOLUME_DEFAULT).equals("80%")
                 && noiseModeName(NOISE_MODE_STRONG).equals("强降噪")
+                && NOISE_MODE_ULTRA > NOISE_MODE_STRONG
+                && noiseModeName(NOISE_MODE_ULTRA).equals("深度抑噪")
+                && CAPTURE_HP_ALPHA < 0.962f && DOUBLE_TALK_RATIO > 1f
+                && statusOf().contains("双讲检测")
                 && AEC_WARMUP_FRAMES > 0
                 && FRAME_BYTES == 640 && JITTER_TARGET > 0;
     }

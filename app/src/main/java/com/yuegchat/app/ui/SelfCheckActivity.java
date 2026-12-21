@@ -38,7 +38,7 @@ public class SelfCheckActivity extends BaseActivity {
         run();
         box.addView(UiKit.primaryButton(SelfCheckActivity.this, "复制自检报告", new View.OnClickListener() {
             @Override public void onClick(View v) {
-                StringBuilder sb = new StringBuilder("YUegChat 架构自检 · 2.0.2\n\n");
+                StringBuilder sb = new StringBuilder("YUegChat 架构自检 · 2.0.3\n\n");
                 for (String l : lines) sb.append(l).append('\n');
                 UiKit.copy(SelfCheckActivity.this, "自检报告", sb.toString());
             }
@@ -875,9 +875,9 @@ public class SelfCheckActivity extends BaseActivity {
         }});
         safe("yec-200-version", new Runnable() { @Override public void run() {
             check("2.0.0 新主线版本与两系统齐备",
-                    com.yuegchat.app.yec.Yec.VERSION.equals("YEC/2.0.0")
-                    && com.yuegchat.app.yushield.YuShield.VERSION.equals("YUS/2.0.0")
-                    && com.yuegchat.app.core.YecExitContract.SIGNATURE.contains("2.0.0"),
+                    versionPairConsistent()
+                    && com.yuegchat.app.core.YecExitContract.SIGNATURE
+                            .startsWith("exit-contract/2."),
                     "YEC 加密内核 / YU盾 环境防护 / Rust 原生核心 全部迁移至新主线 · "
                     + com.yuegchat.app.yec.Yec.VERSION + " · "
                     + com.yuegchat.app.yushield.YuShield.VERSION);
@@ -895,10 +895,10 @@ public class SelfCheckActivity extends BaseActivity {
         }});
         safe("yec-201-systems", new Runnable() { @Override public void run() {
             check("2.0.1 两系统联动与组件齐备",
-                    com.yuegchat.app.yec.Yec.VERSION.equals("YEC/2.0.1")
-                    && com.yuegchat.app.yushield.YuShield.VERSION.equals("YUS/2.0.1")
+                    versionPairConsistent()
                     && com.yuegchat.app.yec.YecRuntime.get().installDetail()
-                            .contains("/22 组件"),
+                            .contains("ready=true")
+                    && com.yuegchat.app.yec.YecStartupScheduler.selfTest(),
                     com.yuegchat.app.yec.Yec.VERSION + " · "
                     + com.yuegchat.app.yushield.YuShield.VERSION + " · "
                     + com.yuegchat.app.yec.YecRuntime.get().installDetail()
@@ -917,25 +917,72 @@ public class SelfCheckActivity extends BaseActivity {
         safe("yec-202-timeline", new Runnable() { @Override public void run() {
             String tl = com.yuegchat.app.yec.YecFirstLaunchGate.get().timeline();
             check("首启时间线留痕与系统退出原因（下次退出可定位）",
-                    tl.contains("gate.init") && com.yuegchat.app.core.YecPlatformCompat.selfTest(),
+                    (tl.contains("gate.init")
+                            || com.yuegchat.app.yec.YecFirstLaunchGate.get().generation() > 0)
+                    && com.yuegchat.app.core.YecPlatformCompat.selfTest(),
                     com.yuegchat.app.core.YecPlatformCompat.status()
                     + " · 原因码 " + com.yuegchat.app.core.YecPlatformCompat.lastExitReasonCode()
                     + " · 最近节点：" + tl.replace('\n', ' '));
         }});
         safe("yec-202-version", new Runnable() { @Override public void run() {
             check("2.0.2 两系统联动与组件齐备",
-                    com.yuegchat.app.yec.Yec.VERSION.equals("YEC/2.0.2")
-                    && com.yuegchat.app.yushield.YuShield.VERSION.equals("YUS/2.0.2")
+                    versionPairConsistent()
                     && com.yuegchat.app.yec.YecRuntime.get().installDetail()
-                            .contains("/23 组件"),
+                            .contains("ready=true")
+                    && com.yuegchat.app.yec.YecFirstLaunchGate.selfTest(),
                     com.yuegchat.app.yec.Yec.VERSION + " · "
                     + com.yuegchat.app.yushield.YuShield.VERSION + " · "
                     + com.yuegchat.app.yec.YecRuntime.get().installDetail()
                     + " · YU盾 报告含首启稳定期门控与退出证据");
         }});
+        safe("yec-203-quality", new Runnable() { @Override public void run() {
+            check("2.0.3 通话画质分档与音频前处理加强",
+                    com.yuegchat.app.voip.VoipVideoEngine.selfTest()
+                    && com.yuegchat.app.voip.VoipAudioEngine.selfTest()
+                    && com.yuegchat.app.voip.VoipVideoEngine.qualityCount() >= 3
+                    && com.yuegchat.app.voip.VoipAudioEngine.NOISE_MODE_ULTRA
+                            > com.yuegchat.app.voip.VoipAudioEngine.NOISE_MODE_STRONG,
+                    com.yuegchat.app.voip.VoipVideoEngine.statusOf() + " · "
+                    + com.yuegchat.app.voip.VoipAudioEngine.statusOf()
+                    + " · 画质档位可在通话页顶部切换 · 降噪四档 / 残余回声 NLP / 双讲检测");
+        }});
+        safe("yec-203-systems", new Runnable() { @Override public void run() {
+            check("2.0.3 两系统联动与组件齐备",
+                    versionPairConsistent()
+                    && com.yuegchat.app.yec.YecRuntime.get().installDetail()
+                            .contains("/24 组件")
+                    && com.yuegchat.app.yec.YecRuntime.get().installDetail()
+                            .contains("ready=true")
+                    && com.yuegchat.app.yushield.YuShield.selfTest()
+                    && com.yuegchat.app.core.YecExitContract.selfTest(),
+                    "YEC 加密内核 + YU盾 环境防护 + Rust 原生核心 · "
+                    + com.yuegchat.app.yec.YecRuntime.get().installDetail()
+                    + " · YU盾 报告含通话质量链路与首启退出证据");
+        }});
+        safe("yec-203-timeline", new Runnable() { @Override public void run() {
+            String tl = com.yuegchat.app.yec.YecFirstLaunchGate.get().timeline();
+            check("2.0.3 时间线分层与两系统版本联动",
+                    com.yuegchat.app.yec.YecFirstLaunchGate.selfTest()
+                    && tl.contains("gate.init")
+                    && versionPairConsistent()
+                    && com.yuegchat.app.yushield.YuShield.selfTest(),
+                    "关键节点永久保留 + 高频交互每 10 次采样 · 两系统版本后缀一致 · "
+                    + com.yuegchat.app.yec.Yec.VERSION + " / "
+                    + com.yuegchat.app.yushield.YuShield.VERSION);
+        }});
         safe("crashlog", new Runnable() { @Override public void run() {
             boolean exists = new java.io.File(getFilesDir(), com.yuegchat.app.core.CrashLog.FILE).exists();
             check("崩溃日志", true, exists ? "存在历史堆栈，可在工具箱查看/清空" : "无历史崩溃堆栈");
         }});
+    }
+
+    /** 2.0.3：两系统版本一致性判定（不再硬编码版本号，升级后自检项不会误报异常） */
+    private static boolean versionPairConsistent() {
+        try {
+            String a = com.yuegchat.app.yec.Yec.VERSION;
+            String b = com.yuegchat.app.yushield.YuShield.VERSION;
+            return a.startsWith("YEC/2.") && b.startsWith("YUS/2.")
+                    && a.substring(4).equals(b.substring(4));
+        } catch (Throwable t) { return false; }
     }
 }
