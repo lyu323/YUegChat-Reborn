@@ -44,10 +44,31 @@ public final class YecStartupScheduler {
     private static final YecStartupScheduler I = new YecStartupScheduler();
     public static YecStartupScheduler get() { return I; }
 
+    /**
+     * 2.0.8：单线程串行执行器。
+     * 旧版 defer() 直接投 AppExecutors.io 的「无界 cachedThreadPool」，且
+     * delayMs()/phaseTwoDelayMs() 定义了却从未使用 —— 注释声称「首启延迟 6s、
+     * 重活分两批」，实际是 gate.release()（首启约 20s）放行瞬间把 10 个延后组件
+     * + 每个组件内部再投的 IO 任务一次性全部并发拉起：14 张表逐行摘要、6 张表
+     * 逐行 HMAC 链、整个 db 文件 SHA256、设备环境 /proc 扫描、生产自检……
+     * 形成线程与 IO/CPU 风暴，约 30s~1min 被系统 ANR/LMK 回收，即用户所说的
+     * 「一开始异常，过一会闪退，重开后显示通过」。
+     * 现在：延迟投递 + 单线程队列顺序执行，任一时刻最多一个重活，杜绝风暴。
+     */
+    private static final java.util.concurrent.ExecutorService SERIAL =
+            java.util.concurrent.Executors.newSingleThreadExecutor(
+                    new java.util.concurrent.ThreadFactory() {
+                        @Override public Thread newThread(Runnable r) {
+                            Thread t = new Thread(r, "yuegchat-startup-serial");
+                            t.setDaemon(true);
+                            return t;
+                        }
+                    });
+
     private volatile boolean firstLaunch = false;
     private volatile boolean initialized = false;
     private volatile long firstAt = 0L, versionCode = -1L;
-    private volatile int launches = 0, deferredTasks = 0;
+    private volatile int launches = 0, deferredTasks = 0, serialTasks = 0, peakQueued = 0;
 
     private YecStartupScheduler() {}
 
@@ -95,22 +116,52 @@ public final class YecStartupScheduler {
     public long delayMs() { return firstLaunch ? FIRST_LAUNCH_DELAY_MS : NORMAL_DELAY_MS; }
     public long phaseTwoDelayMs() { return PHASE_TWO_DELAY_MS; }
 
-    /** 可选重活统一投 IO 线程，绝不在主线程延迟 Runnable 里直接跑 */
+    /** 可选重活：延迟 delayMs() 后投串行队列；主线程只做投递，不跑重活 */
     public void defer(final Runnable r) {
+        deferSerial(r, delayMs());
+    }
+
+    /** 延迟指定毫秒后投串行队列（分批补装用），绝不投无界池 */
+    public void deferSerial(final Runnable r, long ms) {
         if (r == null) return;
         deferredTasks++;
         try {
-            com.yuegchat.app.core.AppExecutors.io(new Runnable() {
-                @Override public void run() { try { r.run(); } catch (Throwable t) {
-                    try { com.yuegchat.app.core.AppLog.e("YecStartupScheduler.defer", t); }
-                    catch (Throwable ignored) {}
-                } }
-            });
+            com.yuegchat.app.core.AppExecutors.mainDelayed(new Runnable() {
+                @Override public void run() { serial(r); }
+            }, Math.max(0L, ms));
         } catch (Throwable t) {
             try { com.yuegchat.app.core.AppLog.e("YecStartupScheduler.defer.post", t); }
             catch (Throwable ignored) {}
         }
     }
+
+    /** 立即投串行队列：任何时刻只有一个重活在执行，队列长度可观测 */
+    public void serial(final Runnable r) {
+        if (r == null) return;
+        try { com.yuegchat.app.yec.YecLifecycleContract.noteBurst("startup.serial"); }
+        catch (Throwable ignored) {}
+        try {
+            SERIAL.execute(new Runnable() {
+                @Override public void run() {
+                    serialTasks++;
+                    try { r.run(); } catch (Throwable t) {
+                        try { com.yuegchat.app.core.AppLog.e("YecStartupScheduler.serial", t); }
+                        catch (Throwable ignored) {}
+                    }
+                }
+            });
+        } catch (Throwable t) {
+            try { com.yuegchat.app.core.AppLog.e("YecStartupScheduler.serial.post", t); }
+            catch (Throwable ignored) {}
+        }
+    }
+
+    public int serialTaskCount() { return serialTasks; }
+    public int queuedCount() {
+        try { return ((java.util.concurrent.ThreadPoolExecutor) SERIAL).getQueue().size(); }
+        catch (Throwable t) { return 0; }
+    }
+    public boolean serialAlive() { return !SERIAL.isShutdown(); }
 
     public String phase() {
         return firstLaunch ? "版本变更首启（宽限分期）" : "常规冷启动";
@@ -119,6 +170,7 @@ public final class YecStartupScheduler {
     public String status() {
         return SIGNATURE + " · " + phase()
                 + " · 延迟 " + delayMs() + "ms / 第二批 +" + phaseTwoDelayMs() + "ms"
+                + " · 串行队列 " + serialTasks + " 已执行 / " + queuedCount() + " 排队"
                 + " · 基线宽限 " + (inBaselineGrace() ? "生效中" : "已结束")
                 + " · IO 分期任务 " + deferredTasks + " · 累计启动 " + launches
                 + " 次 / 版本 " + versionCode;
@@ -129,6 +181,7 @@ public final class YecStartupScheduler {
         return SIGNATURE.contains("2.0.1")
                 && FIRST_LAUNCH_DELAY_MS > NORMAL_DELAY_MS
                 && PHASE_TWO_DELAY_MS > 0 && BASELINE_GRACE_MS >= FIRST_LAUNCH_DELAY_MS
+                && SERIAL != null && serialAlive()
                 && I.status().contains("startup-scheduler")
                 && I.phase() != null && !I.phase().isEmpty();
     }

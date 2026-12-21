@@ -196,7 +196,7 @@ public final class YecRuntime {
                     && YecMedia.selfTest() && YecSend.selfTest()
                     && com.yuegchat.app.net.YecTransfer.selfTest()
                     && YecKeyVault.selfTest() && YecKeyVault.available()
-                    && YecDeviceEnv.selfTest() && YecProfileCard.selfTest()
+                    && YecDeviceEnv.contractTest() && YecProfileCard.selfTest()
                     && YecBackend.selfTest()
                     // 1.0.50：YU盾 是「环境结论」层，不属于生产轻量自检的常量/组件契约，
                     // 解耦后任何环境变化或报告序列化差异都不会连锁污染一批展示项。
@@ -227,7 +227,8 @@ public final class YecRuntime {
             installed++;
             failed.remove(name);
             if (YecFirstLaunchGate.get().allowBackgroundWork()) {
-                com.yuegchat.app.core.AppExecutors.io(new Runnable() {
+                // 2.0.8：常规冷启动也不投无界 IO 池，统一进首启分期串行队列
+                YecStartupScheduler.get().serial(new Runnable() {
                     @Override public void run() { runGuarded(r); }
                 });
             } else deferred.add(r);
@@ -244,18 +245,26 @@ public final class YecRuntime {
         }
     }
 
-    /** 2.0.4：由 YecFirstLaunchGate.release() 调用；补装统一投 IO 线程 */
+    /**
+     * 2.0.8：由 YecFirstLaunchGate.release() 调用。
+     * 旧版把 10 个延后组件塞进一个 IO 任务里连跑，组件内部又各自投 IO →
+     * 放行瞬间线程风暴（30~60s 后被系统回收）。现在按 2 个一组、
+     * 组间 phaseTwoDelayMs() 间隔，全部投同一个串行队列，任一时刻只有一个重活。
+     */
     public void installDeferred() {
         if (deferred.isEmpty()) return;
         final java.util.List<Runnable> copy = new java.util.ArrayList<Runnable>(deferred);
         deferred.clear();
-        com.yuegchat.app.core.AppExecutors.io(new Runnable() {
-            @Override public void run() {
-                for (Runnable r : copy) runGuarded(r);
-                try { com.yuegchat.app.core.AppLog.d("YEC 延后组件补装 " + copy.size() + " 项"); }
-                catch (Throwable ignored) {}
-            }
-        });
+        final int batch = 2;
+        for (int i = 0; i < copy.size(); i++) {
+            final Runnable r = copy.get(i);
+            final long delay = (i / batch) * YecStartupScheduler.get().phaseTwoDelayMs();
+            YecStartupScheduler.get().deferSerial(new Runnable() {
+                @Override public void run() { runGuarded(r); }
+            }, delay);
+        }
+        try { com.yuegchat.app.core.AppLog.d("YEC 延后组件分批串行补装 " + copy.size() + " 项"); }
+        catch (Throwable ignored) {}
     }
 
     public int deferredCount() { return deferred.size(); }

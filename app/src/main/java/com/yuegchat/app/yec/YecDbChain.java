@@ -72,7 +72,8 @@ public final class YecDbChain {
     /** 由 YecRuntime 延后安装：IO 线程做一次启动校验 */
     public static void init(Context c) {
         try {
-            com.yuegchat.app.core.AppExecutors.io(new Runnable() {
+            // 2.0.8：启动校验进串行队列，不与其它补装组件并发抢 CPU/IO
+            YecStartupScheduler.get().serial(new Runnable() {
                 @Override public void run() {
                     try { verify(c); } catch (Throwable ignored) {}
                 }

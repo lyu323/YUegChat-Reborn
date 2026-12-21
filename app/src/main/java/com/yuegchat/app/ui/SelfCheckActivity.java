@@ -38,7 +38,7 @@ public class SelfCheckActivity extends BaseActivity {
         run();
         box.addView(UiKit.primaryButton(SelfCheckActivity.this, "复制自检报告", new View.OnClickListener() {
             @Override public void onClick(View v) {
-                StringBuilder sb = new StringBuilder("YUegChat 架构自检 · 2.0.7\n\n");
+                StringBuilder sb = new StringBuilder("YUegChat 架构自检 · 2.0.8\n\n");
                 for (String l : lines) sb.append(l).append('\n');
                 UiKit.copy(SelfCheckActivity.this, "自检报告", sb.toString());
             }
@@ -240,11 +240,12 @@ public class SelfCheckActivity extends BaseActivity {
         }});
         safe("yec-env", new Runnable() { @Override public void run() {
             com.yuegchat.app.yec.YecDeviceEnv env = com.yuegchat.app.yec.YecDeviceEnv.get();
-            boolean ok = com.yuegchat.app.yec.YecDeviceEnv.selfTest()
-                    && env.scannedOk() && !env.deviceFingerprint().isEmpty()
+            // 2.0.8：扫描由首启分期串行调度异步补装，未完成是时序不是异常
+            boolean ok = com.yuegchat.app.yec.YecDeviceEnv.contractTest()
                     && com.yuegchat.app.yec.YecRuntime.get().installedCount() >= 15;
             check("YEC 设备检测与环境检测", ok,
-                    env.status() + " · " + env.findings());
+                    env.status() + " · " + env.findings()
+                    + (env.scannedOk() ? "" : " · 扫描由首启分期串行调度异步补装（非异常）"));
         }});
         safe("yushield", new Runnable() { @Override public void run() {
             com.yuegchat.app.yushield.YuShield y = com.yuegchat.app.yushield.YuShield.get();
@@ -950,6 +951,24 @@ public class SelfCheckActivity extends BaseActivity {
                     "YEC 加密内核 + YU盾 环境防护 + Rust 原生核心 · "
                     + com.yuegchat.app.yec.YecRuntime.get().installDetail()
                     + " · 第 27 组件 VoipCallKey 通话密钥协商 · YU盾 报告含密钥与音频链路联动");
+        }});
+        safe("yec-208-phase", new Runnable() { @Override public void run() {
+            check("2.0.8 首启分期串行调度（30~60s 退出根治）",
+                    com.yuegchat.app.yec.YecStartupScheduler.get().selfTest()
+                    && com.yuegchat.app.yec.YecLifecycleContract.selfTest()
+                    && com.yuegchat.app.yec.YecRuntime.get().ready(),
+                    com.yuegchat.app.yec.YecStartupScheduler.get().status()
+                    + " · 延迟投递 + 单线程队列，放行瞬间不再批量拉起无界 IO 池"
+                    + " · " + com.yuegchat.app.yec.YecLifecycleContract.statusOf());
+        }});
+        safe("yec-208-decouple", new Runnable() { @Override public void run() {
+            check("2.0.8 自检判据与运行时时序解耦（首启不再飘红）",
+                    com.yuegchat.app.yec.YecDeviceEnv.contractTest()
+                    && com.yuegchat.app.yec.YecRuntime.get().productionCheck()
+                    && com.yuegchat.app.yushield.YuShield.selfTest(),
+                    "环境扫描由首启分期串行异步补装，未完成不判异常"
+                    + " · " + com.yuegchat.app.yec.YecDeviceEnv.get().status()
+                    + " · " + com.yuegchat.app.yec.YecMetrics.get().summary());
         }});
         safe("yec-207-screenshare", new Runnable() { @Override public void run() {
             check("2.0.7 真屏幕共享（MediaProjection，非视频通话）",

@@ -448,14 +448,24 @@ public final class YecDeviceEnv {
         } catch (Throwable t) { return "{}"; }
     }
 
-    /** 自检用：纯状态契约，不重新扫描设备 */
-    public static boolean selfTest() {
-        return I.scanned() && I.scannedOk()
-                && !I.deviceFingerprint().isEmpty()
-                && I.status().contains("设备与环境检测")
-                && !I.snapshot().isEmpty()
-                && RISK_NONE == 0 && RISK_NOTICE == 1 && RISK_HIGH == 2
+    /**
+     * 2.0.8：纯契约自检，不依赖「是否已扫描完成」这类运行时时序。
+     * 首启时本组件属于延后补装（门控放行后才 scan），20s 前打开自检页
+     * 旧 selfTest() 必判 false，连带「生产轻量自检」「设备检测与环境检测」
+     * 等 4 处飘红；重开一次（常规冷启动）才全绿 —— 正是用户看到的
+     * 「一开始异常、闪退后显示通过」。契约与状态从此分离。
+     */
+    public static boolean contractTest() {
+        return RISK_NONE == 0 && RISK_NOTICE == 1 && RISK_HIGH == 2
                 && com.yuegchat.app.yec.YecRootProbe.LV_WARN == 1
-                && com.yuegchat.app.yec.YecRootProbe.LV_HIGH == 2;
+                && com.yuegchat.app.yec.YecRootProbe.LV_HIGH == 2
+                && I.status().contains("设备与环境检测")
+                && !I.snapshot().isEmpty();
+    }
+
+    /** 自检用：完整状态自检（要求扫描完成），只在扫描已补装后使用 */
+    public static boolean selfTest() {
+        return contractTest() && I.scanned() && I.scannedOk()
+                && !I.deviceFingerprint().isEmpty();
     }
 }

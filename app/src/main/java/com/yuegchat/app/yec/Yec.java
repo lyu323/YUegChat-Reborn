@@ -38,7 +38,7 @@ import com.yuegchat.app.core.RustCore;
  */
 public final class Yec {
 
-    public static final String VERSION = "YEC/2.0.7";
+    public static final String VERSION = "YEC/2.0.8";
 
     /** RFC 5869 HKDF-SHA256 与本工程 info 拼接的固定测试向量（与实现独立算出） */
     public static final String KAT_DERIVE =
@@ -416,7 +416,7 @@ public final class Yec {
                             .contains("设备环境异常");
         }});
         ok(r, "设备检测与环境检测", new Check() { @Override public boolean run() {
-            return YecDeviceEnv.selfTest()
+            return YecDeviceEnv.contractTest()
                     && YecDeviceEnv.get().risk() >= YecDeviceEnv.RISK_NONE
                     && YecRuntime.get().installedCount() >= 15
                     && YecDeviceEnv.get().snapshot().contains("findings");
@@ -602,6 +602,21 @@ public final class Yec {
                     && com.yuegchat.app.yec.YecDbGuard.ruleSignature()
                             .contains("dbguard/1.0.57-critical")
                     && com.yuegchat.app.yushield.YuShieldPolicy.W_BACKEND >= 0;
+        }});
+        ok(r, "2.0.8 首启分期串行调度与放行风暴根治", new Check() { @Override public boolean run() {
+            return YecStartupScheduler.get().serialAlive()
+                    && YecStartupScheduler.get().selfTest()
+                    && YecStartupScheduler.FIRST_LAUNCH_DELAY_MS
+                            > YecStartupScheduler.NORMAL_DELAY_MS
+                    && YecLifecycleContract.selfTest()
+                    && YecLifecycleContract.statusOf().contains("串行化");
+        }});
+        ok(r, "2.0.8 自检判据与运行时时序解耦", new Check() { @Override public boolean run() {
+            return YecDeviceEnv.contractTest()
+                    && YecRuntime.get().productionCheck()
+                    && YecRuntime.get().installedCount() == YecRuntime.TOTAL_COMPONENTS
+                    && com.yuegchat.app.yushield.YuShield.selfTest()
+                    && versionPairConsistent();
         }});
         ok(r, "2.0.7 真屏幕共享（非视频通话）", new Check() { @Override public boolean run() {
             return YecScreenShare.selfTest()

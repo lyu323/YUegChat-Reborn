@@ -1,0 +1,247 @@
+# YUegChat 自研系统架构总览（截至 2.0.8）
+
+> 本文把工程里**全部自研系统、组件、契约、版本演进**一次列全，作为后续迭代的对照底稿。
+> 口径来自 `app/src/main/java` 实际代码与 `tools/yec_audit.py` 的 180 项静态审计判据。
+
+---
+
+## 0. 全景分层
+
+```
+┌─ 应用/UI 层 ──────────────────────────────────────────────┐
+│ Activities(50+) · UiKit/XmlUi/UiEngine · MediaPanel        │
+│ ChatMenuPanel · ScreenShareActivity · YuShieldActivity      │
+├─ 业务与会话层 ────────────────────────────────────────────┤
+│ DataHub · ChatStore · TransferLedger · WalletStore         │
+│ MessageCodec · SecureSession · YuegKeyExchange             │
+├─ YEC 自研加密/架构系统（30 个安装组件）──────────────────┤
+│ YecCipher/YecCrypto/YecKeyVault · YecTopic/YecStore/       │
+│ YecBus/YecDispatcher/YecArch/YecIm/YecDiscovery           │
+│ YecSend/YecMedia/YecDbGuard/YecDbChain · YecScreenShare    │
+├─ YU盾 防护系统（环境结论层）──────────────────────────────┤
+│ YuShield / YuShieldPolicy / YuShieldReport / Activity      │
+├─ 传输与网络层 ────────────────────────────────────────────┤
+│ Envelope · TransportHub · LanHub/LocalNetworkServer/      │
+│ BtHub · MessageReliability/OfflineQueue/MessageReceiptLog │
+│ YecTransfer · PeerDirectory · ProtocolPolicy · RelayRouter│
+├─ 稳定性/完整性/护栏层 ────────────────────────────────────┤
+│ YecExitContract · YecExitGuard · YecGuard · MainLooperGuard│
+│ StartupGuard · BitmapGuard · FrameGuard · CrashLog         │
+│ YecLifecycleContract · YecStartupScheduler ·              │
+│ YecFirstLaunchGate · YecMetrics · YecUiContract           │
+├─ 数据层 ──────────────────────────────────────────────────┤
+│ SQLite(yuegchat.db, 20+ 表) · shared_prefs(20+ 份)        │
+│ 私有锚目录 yec_guard · 加密媒体库/快照                     │
+└─ Rust 原生内核 ───────────────────────────────────────────┘
+  RustCore(JNI) · libyuegchat_core.so · 4 ABI
+```
+
+---
+
+## 1. 自研系统总表
+
+| 系统 | 命名空间 | 定位 | 版本 |
+| --- | --- | --- | --- |
+| **YEC 自研加密/架构系统** | `com.yuegchat.app.yec` | 密码学、架构总线、可靠投递、完整性、启动分期、屏幕共享 | `YEC/2.0.8` |
+| **YU盾 防护系统** | `com.yuegchat.app.yushield` | 设备环境/root 结论、风险分级、报告与两系统背书 | `YUS/2.0.8` |
+| **退出硬契约体系** | `core/YecExitContract`、`YecExitGuard`、`YecGuard` | 禁止杀进程/清任务栈，绘制异常静默隔离 | `exit-contract/2.0.0` |
+| **首启分期体系** | `YecStartupScheduler`、`YecFirstLaunchGate` | 版本变更首启识别、门控放行、串行调度（2.0.8） | `startup-scheduler/2.0.1` / `first-launch-gate/2.0.2` |
+| **生命周期回归护栏** | `YecLifecycleContract` | 高频路径禁重活、静态审计逐方法体扫描 | `yec-lifecycle/2.0.8` |
+| **本地库完整性** | `YecDbGuard`、`YecDbChain` | 全库摘要双锚 + 逐行 HMAC 链防篡改 | `dbguard/1.0.57-critical` / `yec-dbchain/2.0.6` |
+| **加密通话体系** | `com.yuegchat.app.voip` | 信令/密钥/音频/视频/H264/质量协商 | `voip-call-key/2.0.5` 等 |
+| **真屏幕共享** | `yec/YecScreenShare` + `screenshare/` | MediaProjection 采集整屏、逐帧加密、独立端口 | `yec-screenshare/2.0.7` |
+| **Rust 原生内核** | `rust/` + `core/RustCore` | AES-GCM/HKDF/X25519/常量时间比较/canonical | JNI 桥，4 ABI |
+| **传输与可靠投递** | `com.yuegchat.app.net` | 信封、LAN/TCP/蓝牙、ACK、去重、补投、媒体分块 | — |
+| **UI 契约** | `YecUiContract` + `MediaPanel` + `ChatMenuPanel` | 动作色 12 类、异常红与 YU盾 同源、QQ/微信式面板 | `YEC UI 契约 · 动作色 12 类` |
+| **指标与自检** | `YecMetrics`、`Yec`、`SelfCheckActivity` | 持久化指标、112 项自检口径、120 张自检卡片 | `YUegChat 架构自检 · 2.0.8` |
+
+---
+
+## 2. YEC 30 个安装组件（按 YecRuntime 装载顺序）
+
+**立即安装 19 项**（Application 启动期）：
+
+| # | 组件 | 职责 |
+| --- | --- | --- |
+| 1 | `YecStartupScheduler` | 版本变更首启识别、分期延迟常量、2.0.8 串行执行器 |
+| 2 | `YecFirstLaunchGate` | 连续前台 20s + 交互 + 无异常才放行；2s 探测×15 |
+| 3 | `YecH264Codec` | H264 分片/重组/Reassembler（`yec-h264/2.0.4`） |
+| 4 | `VoipCallKey` | 通话密钥三级同源兜底（`voip-call-key/2.0.5`） |
+| 5 | `YecLifecycleContract` | 高频路径重活护栏 + 串行投递观测 |
+| 6 | `YecMetrics` | 18 类指标持久化、按版本分区、完整性违规独立计数 |
+| 7 | `YecGuard` | 安全回退/恢复、退出意图留痕 |
+| 8 | `YecStore` | 类型化 Topic 版本总线、commit/重基线联动 |
+| 9 | `YecBus` | 宿主事件总线（BaseActivity 实现 Host） |
+| 10 | `YecDispatcher` | 帧预算（3 任务/16ms）与输入态冻结 |
+| 11 | `YecReplayWindow` | 64 位滑动防重放窗口、持久化 |
+| 12 | `YecArch` | 架构流水线版本号、Topic 登记 |
+| 13 | `YecIm` | IM 强制信封、信封识别与收发 |
+| 14 | `YecDiscovery` | 近场发现/身份解析，不降级账号指纹 |
+| 15 | `YecCrypto` | 近场序号持久化、棘轮、域分离派生 |
+| 16 | `YecMedia` | 媒体信封、64KB 分块、限额与篡改拒绝 |
+| 17 | `YecSend` | 统一发送状态机 + ACK 回写 |
+| 18 | `YecKeyVault` | Android Keystore RSA-2048 主密钥、明文迁移后删除 |
+| 19 | `YecProfileCard` | 资料卡节流附带、头像同步 |
+
+**延后补装 11 项**（门控放行后，2.0.8 起按 2 个一组分批投单线程串行队列）：
+
+| # | 组件 | 职责 |
+| --- | --- | --- |
+| 20 | `YecDeviceEnv` | 设备/环境/root 扫描、指纹、风险三级 |
+| 21 | `YecBackend` | 后端接口预留（未启用） |
+| 22 | `YecRootProbe` | 深度 root / LKM / 越狱模式探测（`root-probe/1.0.58`） |
+| 23 | `YecDbChain` | 6 表逐行 HMAC 链 + 8 份 SP 行链防篡改 |
+| 24 | `YecScreenShare` | 真屏幕共享信令与帧密钥 |
+| 25 | `YecDbGuard` | 14 表 + 6 份 SP + 媒体索引全库摘要双锚 |
+| 26 | `YecDeviceShare` | 对端设备环境共享与高危提醒 |
+| 27 | `YecPlatformCompat` | Android 15+/17 兼容、退出原因诊断 |
+| 28 | `YuShield` | YU盾 报告与两系统联动 |
+| 29 | `YecStartupReport` | 首启分期结论收口 |
+| 30 | `YecProductionCheck` | 生产轻量自检（不跑 192 例模糊测试） |
+
+`ready` 由 `installed >= TOTAL_COMPONENTS - 6` 判定；`TOTAL_COMPONENTS = 30` 为**唯一口径常量**（2.0.6 起取代字符串猜数）。
+
+---
+
+## 3. YEC 子系统详解
+
+### 3.1 密码学与密钥
+`YecCipher`（`YEC/1.0.36`）、`YecCrypto`、`YecKeyVault`、`YecReplayWindow`、`YecH264Codec`、`RustCore`。
+- KAT：HKDF-SHA256 固定向量、棘轮一步向量、初始棘轮链向量
+- 信封：`YEC1:` / `YEC1V:` / `YEC1I:` / `YEC1N:` / `SECURE2:` / `SECURE3:` / `YG2:`
+- 域分离：用途 / epoch / canonical(from,to) · 会话、视频、屏幕共享各自独立
+- 防重放：64 位滑动窗口、同方向重放拦截、乱序窗口、信封面模糊测试 192 例全拒绝
+- 主密钥：Android Keystore RSA-2048，不可用时**拒绝降级**，不发明文
+
+### 3.2 架构总线
+`YecTopic`（24 个唯一 key）、`YecStore`、`YecBus`、`YecDispatcher`、`YecArch`、`YecIm`、`YecDiscovery`、`YecConstants`。
+- 类型化 Topic 登记 ≥20，帧预算 3 任务/16ms
+- `commit / commitCritical / commitQuiet` 写后异步重基线
+- 输入保护：EditText 跳过图标标准化/字号缩放、输入态暂停全树重扫、点击立即解冻（`UNFREEZE_TAP_MS = 0`）
+
+### 3.3 可靠投递
+`YecSend`、`MessageReliability`、`MessageReceiptLog`、`OfflineQueue`、`TransportHub`、`YecTransfer`、`DeliveryTracker`、`Handshake`、`RelayRouter`。
+- 统一发送状态机（发送中/已送达/失败）+ ACK 多通道回执 + 待重发台账
+- 跨重启收件去重（按 msgId 水位）、重复投递也回 ACK
+- 上线同步握手与定向补投、好友请求可靠投递
+- 媒体分块 MAC 域分离 + 序号绑定、二进制端点与分块校验
+
+### 3.4 媒体与卡片
+`YecMedia`、`YecChatCard`、`YecClaimReceipt`、`YecLocation`、`YecProfileCard`、`YecDisplayName`。
+- 媒体信封 64KB 分块、限额 20/200/100MB、`MEDIA_CHUNK` 常量
+- 会话内红包/转账卡片 canonical 校验、收款码方向修正、真实位置 GPS/网络 + geo 回退
+- 拍摄 `EXTRA_OUTPUT + FileProvider`、图片/视频/文件三入口
+
+### 3.5 完整性防篡改（YEC × YU盾 双系统背书）
+`YecDbGuard` + `YecDbChain` + `YecMetrics`：
+- **YecDbGuard**：14 张关键表逐行摘要 + 6 份 SP + 媒体索引 + db 文件 SHA256；Keystore 主密钥 HMAC-SHA256 签名，prefs + 私有锚双份；VOLATILE 高频作用域自动登记、不误报不误复原；可信快照 `snapshot.vault` / 追溯历史 / 用户重基线
+- **YecDbChain**（2.0.6 补缺口）：`messages/users/friends/wallet_accounts/wallet_bills/message_meta` 逐行 HMAC 链，只容忍合法追加；撤回/删除/清空由 `noteWrite()` 开 4s 窗口；root 静默改库必检出并写明作用域
+- 完整性违规走**独立指标** `integrityViolation()`（2.0.7 起不再污染 `installFailures`）
+
+### 3.6 设备与环境
+`YecDeviceEnv`、`YecRootProbe`、`YecKernelProbe`（`kernel-probe/1.0.58`）、`YecDeviceShare`、`YecPlatformCompat`、`YecUiContract`。
+- 风险三级 `RISK_NONE/NOTICE/HIGH`，黄色预警（可能有 root 环境）、高危红字
+- 内核驱动面/瞬时 root 识别、root 管理器强证据分级、组合证据越狱模式
+- **2.0.8**：`contractTest()` 契约与扫描状态解耦，扫描未完成不再判异常
+
+### 3.7 启动分期与退出防护
+`YecStartupScheduler`、`YecFirstLaunchGate`、`YecProductionCheck`、`YecExitContract`、`YecExitGuard`、`YecGuard`、`MainLooperGuard`、`StartupGuard`、`CrashLog`、`App.uncaughtException`。
+- 禁止 `Process.killProcess` / `System.exit` / `FLAG_ACTIVITY_CLEAR_TASK` 实际调用（全源码扫描）
+- 绘制崩溃静默隔离、嵌套 Looper 自动重武装、60s 内 3 次崩溃循环不自动重启
+- **2.0.8**：`defer()` 真正延迟 `delayMs()`（首启 6s / 常规 1.8s）后投 `newSingleThreadExecutor` 串行队列；`installDeferred()` 按 2 个一组、组间 `PHASE_TWO_DELAY_MS=2.5s` 分批；任一时刻最多一个重活
+
+### 3.8 生命周期回归护栏
+`YecLifecycleContract`（`yec-lifecycle/2.0.8`）：
+- `HIGH_FREQUENCY`：`onTick`、`renderDiag`、`onState`、`loadMessages`、`refresh`、`surfaceCreated`、`onResume`、`onDraw`
+- `HEAVY`：`configure(`、`.start(`、`release(`、`MediaCodec`、`getWritableDatabase()`、`getReadableDatabase()`、`rebaseline(`、`new Thread(`、`createDecoderByType`、`createByCodecName`、`decodeForChat`、`new SimpleDateFormat`
+- 静态审计逐方法体扫描，违反即编译前失败；运行时 `note()/noteBurst()` 只留痕不杀进程
+
+### 3.9 通话体系
+`VoipSignaling`、`VoipManager`、`VoipCallKey`、`VoipAudioEngine`、`VoipVideoEngine`、`VoipVideoPreview`、`VoipControl`、`VoipCallActivity`。
+- 端口：音频 47836 / 视频 47837 / **屏幕共享 47838**
+- 密钥三级同源兜底：X25519 / 已导入会话密钥 / 信令协商
+- 音视频帧始终 AES-256-GCM，不发明文降级；自发自收地址过滤、对端地址自学习
+- 四档降噪、软件 NLMS 回声消除、残余回声 NLP、自适应抖动缓冲、播放节奏去双重等待
+- 画质 4 档、H264/JPEG 能力协商、MediaCodec 硬件 AVC、NV21→NV12、NAL 分片、解码面绑定幂等
+
+### 3.10 真屏幕共享（2.0.7）
+`YecScreenShare`（`yec-screenshare/2.0.7`）+ `screenshare/ScreenShareService` + `ScreenShareActivity`：
+- `MediaProjection` 授权 → 前台服务（`foregroundServiceType=mediaProjection`）→ `VirtualDisplay + ImageReader` 采集**整屏**（不开摄像头）
+- 720p 内、8fps → JPEG → AES-256-GCM 逐帧认证（域分离 `yec-screen-share`、序号 AAD、64 位窗口）
+- `YECSS:START / ACCEPT / STOP` 控制报文不落消息库/不进离线补投
+- 观看端 inBitmap 双缓冲，杜绝 recycled bitmap 崩溃
+- **与视频通话完全分离**，不拉起 `VoipCallActivity`
+
+### 3.11 UI 契约
+`YecUiContract`（动作色 12 类、异常红与 YU盾 同源）、`MediaPanel`（4×4 16 格 + 分页点）、`ChatMenuPanel`（3×4 长按网格：转发/收藏/引用/删除/多选/复制/撤回/表情回应/提醒/连续朗读/截图/取消）、`UiKit`/`XmlUi`/`UiEngine`/`IconStamp`/`Icons`/`FrameGuard`/`BitmapGuard`。
+
+---
+
+## 4. YU盾 防护系统
+
+| 类 | 职责 |
+| --- | --- |
+| `YuShield` | 报告生成（31 个 Item）、版本一致性、自检、报告版本解析 |
+| `YuShieldPolicy` | 风险等级/颜色/权重/`W_BACKEND`，与 `YecUiContract` 同源色 |
+| `YuShieldReport` | 报告项结构与序列化 |
+| `YuShieldActivity` | 报告展示页 |
+
+报告含：本地数据库行链完整性（root 越权篡改显式告警）、生命周期护栏状态、屏幕共享与完整性联动（2.0.7）、**首启分期与退出防护联动**（2.0.8）、设备环境/root 结论、完整性违规累计等。
+
+---
+
+## 5. 传输与网络层
+
+`Envelope`（`YEC1:` 信封）、`TransportHub`（统一收件入口、控制报文分流、ACK）、`LanHub`（UDP 广播）、`LocalNetworkServer`（HTTP/TCP）、`LocalNetworkClient`、`BtHub`、`PeerDirectory`（账号↔地址解耦）、`ProtocolPolicy`（序号水位/心跳）、`YecTransfer`（端点记忆/二进制传输）、`CloudSync`、`RelayRouter`、`OfflineQueue`、`MessageReceiptLog`、`DeliveryTracker`、`Handshake`。
+
+控制报文前缀一律不落聊天库：`YECT1:` / `YECTA1:` / `YECFR1:` / `YECTR1:` / `YECV1:` / `YECV1R:` / `YECF1:` / `YUEGVOIP1:` / `YEC1I:` / `YEC1N:` / `YECD1:` / `YECSS:` / `YecClaimReceipt.PREFIX`。
+
+---
+
+## 6. 数据层
+
+- **SQLite**：`yuegchat.db`，表含 `messages / users / friends / moments / verify_codes / moment_comments / moment_likes / chat_groups / group_members / group_messages / topics / file_records / wallet_accounts / wallet_bills / member_state / member_orders / message_meta / message_status / chat_settings / cloud_sync_state`
+- **shared_prefs（纳入校验）**：`yec_transfer_ledger_v1`、`yueg_offline_queue`、`yec_msg_receipt_v1`、`yec_keyvault_v1`、`yuegchat_chat_info`、`yec_media_index_v1`、`yuegchat_favs`、`yec_db_guard`、`yec_db_chain`、`yec_metrics_v1`、`yec_startup_v1`、`yec_first_launch_gate`、`yueg_transport`…
+- **私有锚**：`files/yec_guard/anchor`、`chain.anchor`、`snapshot.vault`
+- **媒体**：加密分块 + 媒体索引
+
+---
+
+## 7. 自检与工程护栏
+
+- `Yec.selfTest()`：密码学 + 架构 + IM + 发现 + 不退出契约，图文口径 **112 项**（含独立随机域幂等复跑）
+- `SelfCheckActivity`：**120 张检查卡片**，通过绿/异常红（与 YU盾 同源）
+- `tools/yec_audit.py`：**180 项静态审计**，含高频路径逐方法体重活扫描、禁止杀进程/清栈全源码扫描、组件/自检/版本同步
+- `.github/workflows/build.yml`：编译 → dex 断言（字符串/类条目/中文文案）→ 提交产物；审计失败即失败日志回写
+
+---
+
+## 8. 版本演进（自研主线）
+
+| 阶段 | 关键内容 |
+| --- | --- |
+| 1.0.36~1.0.40 | YecCipher 密码学底座、KAT、类型化 Topic、近场持久化、生产轻量自检 |
+| 1.0.45~1.0.48 | 媒体自检确定性用例、KeyVault Keystore 化、可靠投递、YU盾 落地 |
+| 1.0.49~1.0.53 | 深度 root 检测、ACK 台账、上线握手、QQ/微信 媒体网格、真 VoIP、会话能力闭环、两系统契约 |
+| 1.0.54 | 真实加密视频面、对端环境共享、本地库与其它存储纳入校验、16KB 对齐 |
+| 1.0.55~1.0.58 | 快照复原/拦截/追溯、深度 root（LKM/越狱）、音频 NLMS、位图生命周期守卫、内核驱动面瞬时 root |
+| 2.0.0 | 退出硬契约、绘制崩溃静默隔离、禁止强制退出动作 |
+| 2.0.1 | 版本首启分期、主线程大事务剥离 |
+| 2.0.2 | 系统包更新收尾识别、首启零负载门控、时间线留痕 |
+| 2.0.3 | 自检异常根治、版本去硬编码、画质分档/音频四档降噪 |
+| 2.0.4 | 双端画质协商与 H264 编码面、音频抖动根治、聊天多选 |
+| 2.0.5 | 通话密钥三级兜底、无声根治、时间线白名单与长时运行防护 |
+| 2.0.6 | 组件总数契约统一、生命周期回归护栏、数据库行链防篡改、QQ 式长按菜单 |
+| 2.0.7 | 异常收敛、聊天页 3 秒轮询 IO 解耦、MediaProjection 真屏幕共享 |
+| **2.0.8** | **首启分期串行化（放行风暴根治）、自检判据与运行时时序解耦、两系统联动加强** |
+
+---
+
+## 9. 边界与未实现
+
+- 行链/全库摘要是**启发式完整性**：让 root 改库可见，进程注入能力的 root 仍可运行时绕过
+- 屏幕共享/通话为 LAN 直连 UDP，无中转、无跨网穿透、无 TURN
+- MediaProjection 每次会话需用户显式授权，不做静默提权
+- H264 编码面为硬件 AVC + 加密分片，非完整编码器实现
+- `YecBackend` 仅接口预留，未启用；无云服务/账号体系
+- 未做真机双机联调；验证依赖 CI 编译、180 项静态审计、dex 断言与用户真机截图反馈

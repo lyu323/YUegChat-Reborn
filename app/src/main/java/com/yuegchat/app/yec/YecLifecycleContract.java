@@ -27,7 +27,7 @@ package com.yuegchat.app.yec;
  */
 public final class YecLifecycleContract {
 
-    public static final String SIGNATURE = "yec-lifecycle/2.0.7";
+    public static final String SIGNATURE = "yec-lifecycle/2.0.8";
 
     /** 每帧/每秒/每次页面切换都会走到的路径 */
     public static final String[] HIGH_FREQUENCY = {
@@ -41,6 +41,8 @@ public final class YecLifecycleContract {
             "decodeForChat", "new SimpleDateFormat"};
 
     private static volatile long highFrequencyCalls = 0L, heavyInHigh = 0L;
+    /** 2.0.8：放行瞬间批量投递的串行化观测（旧版无界 IO 池风暴的回归护栏） */
+    private static volatile long serialDispatches = 0L;
     private static volatile String lastHeavy = "";
 
     private YecLifecycleContract() {}
@@ -73,24 +75,32 @@ public final class YecLifecycleContract {
         return false;
     }
 
+    /** 2.0.8：每次投串行队列记一次，值恒定说明没有回到无界池并发风暴 */
+    public static void noteBurst(String path) {
+        if ("startup.serial".equals(path)) serialDispatches++;
+    }
+    public static long serialDispatches() { return serialDispatches; }
+
     public static long highFrequencyCalls() { return highFrequencyCalls; }
     public static long heavyInHighFrequency() { return heavyInHigh; }
     public static String lastHeavy() { return lastHeavy; }
 
     public static boolean selfTest() {
-        return SIGNATURE.contains("2.0.7")
+        return SIGNATURE.contains("2.0.8")
                 && HIGH_FREQUENCY.length >= 7 && HEAVY.length >= 10
                 && isHighFrequency("onTick") && isHighFrequency("renderDiag")
                 && !isHighFrequency("startVideo")
                 && !"setText".contains(HEAVY[1])
                 && isHighFrequency("loadMessages") && isHighFrequency("refresh")
-                && statusOf().contains("回归护栏");
+                && statusOf().contains("回归护栏")
+                && statusOf().contains("串行");
     }
 
     public static String statusOf() {
         return "YEC 组件生命周期契约 · " + SIGNATURE
                 + " · 高频路径禁止 configure/start/release/MediaCodec · 静态审计回归护栏"
-                + " · 运行时观测只留痕不杀进程 · 高频 " + highFrequencyCalls
-                + " / 违规 " + heavyInHigh;
+                + " · 运行时观测只留痕不杀进程 · 首启重活串行化(杜绝放行瞬间批量投递风暴)"
+                + " · 高频 " + highFrequencyCalls + " / 违规 " + heavyInHigh
+                + " / 串行投递 " + serialDispatches;
     }
 }
